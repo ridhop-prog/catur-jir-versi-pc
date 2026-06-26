@@ -1,0 +1,15 @@
+2026/06/22-16:10:07.303 7bb4 Reusing MANIFEST D:\game ngeselin\catur\chrome_profile\Default\Local Storage\leveldb/MANIFEST-000001
+2026/06/22-16:10:07.478 7bb4 Recovering log #98
+2026/06/22-16:10:07.497 7bb4 Reusing old log D:\game ngeselin\catur\chrome_profile\Default\Local Storage\leveldb/000098.log 
+2026/06/22-16:11:07.532 4394 Level-0 table #102: started
+2026/06/22-16:11:07.538 4394 Level-0 table #102: 30073 bytes OK
+2026/06/22-16:11:07.541 4394 Delete type=0 #98
+2026/06/22-16:11:07.543 4394 Compacting 4@0 + 1@1 files
+2026/06/22-16:11:07.551 4394 Generated table #103@0: 179 keys, 59258 bytes
+2026/06/22-16:11:07.551 4394 Compacted 4@0 + 1@1 files => 59258 bytes
+2026/06/22-16:11:07.553 4394 compacted to: files[ 0 1 1 0 0 0 0 ]
+2026/06/22-16:11:07.554 4394 Delete type=2 #90
+2026/06/22-16:11:07.554 4394 Delete type=2 #93
+2026/06/22-16:11:07.554 4394 Delete type=2 #96
+2026/06/22-16:11:07.554 4394 Delete type=2 #99
+2026/06/22-16:11:07.554 4394 Delete type=2 #102

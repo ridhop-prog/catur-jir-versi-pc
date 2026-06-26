@@ -1,0 +1,91 @@
+[4204:6128:0521/113116.147:INFO:components\enterprise\browser\controller\chrome_browser_cloud_management_controller.cc:238] No machine level policy manager exists.
+[11032:14144:0521/113116.442:INFO:third_party\webrtc\rtc_base\cpu_info.cc:77] Available number of cores: 4
+[9784:21020:0521/113116.607:VERBOSE1:components\viz\service\main\viz_main_impl.cc:87] VizNullHypothesis is disabled (not a warning)
+[4120:17108:0521/113117.044:INFO:third_party\webrtc\rtc_base\cpu_info.cc:77] Available number of cores: 4
+[6536:20588:0521/113117.264:INFO:third_party\webrtc\rtc_base\cpu_info.cc:77] Available number of cores: 4
+[6744:9888:0521/113117.368:INFO:third_party\webrtc\rtc_base\cpu_info.cc:77] Available number of cores: 4
+[4204:6128:0521/113118.304:INFO:CONSOLE:2223] "document.domain mutation is ignored because the surrounding agent cluster is origin-keyed.", source: https://www.chess.com/play (2223)
+[4204:6128:0521/113119.109:INFO:CONSOLE:97] "The AudioContext was not allowed to start. It must be resumed (or created) after a user gesture on the page. https://developer.chrome.com/blog/autoplay/#web_audio", source: https://www.chess.com/bundles/app/vite/common.D1DwvpbbPL.chunk.js (97)
+[4204:6128:0521/113119.469:INFO:CONSOLE:1] "The AudioContext was not allowed to start. It must be resumed (or created) after a user gesture on the page. https://developer.chrome.com/blog/autoplay/#web_audio", source: https://www.chess.com/bundles/app/js/coach-client.chunk.client.a75ff097.js (1)
+[4204:6128:0521/113120.201:INFO:CONSOLE:13] "The AudioContext was not allowed to start. It must be resumed (or created) after a user gesture on the page. https://developer.chrome.com/blog/autoplay/#web_audio", source: https://www.chess.com/bundles/app/vite/common.DuqaMvUx2J.chunk.js (13)
+[4204:6128:0521/113120.224:INFO:CONSOLE:4] "[GPT] PubAdsService.setTargeting is deprecated, use googletag.setConfig({targeting: ...}) instead.
+https://goo.gle/gpt-message#170", source: https://www.chess.com/bundles/app/js/sentry.client.ab73093b.js (4)
+[7428:9472:0521/113120.325:INFO:third_party\webrtc\rtc_base\cpu_info.cc:77] Available number of cores: 4
+[4204:6128:0521/113120.349:INFO:CONSOLE:4] "%craven%c Raven v1.20.0-69wxiu background-color:#000;margin-left:1px;padding:1px 3px;font-size:0.75em;color:#ffffff; font-size:0.9em;", source: https://www.chess.com/bundles/app/js/sentry.client.ab73093b.js (4)
+[4204:6128:0521/113120.430:INFO:CONSOLE:4] "[GPT] Slot.setTargeting is deprecated, use Slot.setConfig({targeting: ...}) instead.
+https://goo.gle/gpt-message#171", source: https://www.chess.com/bundles/app/js/sentry.client.ab73093b.js (4)
+[4204:6128:0521/113120.500:INFO:CONSOLE:4] "[GPT] Using deprecated googletag.encryptedSignalProviders. Please use googletag.secureSignalProviders instead.
+https://goo.gle/gpt-message#155", source: https://www.chess.com/bundles/app/js/sentry.client.ab73093b.js (4)
+[3200:12976:0521/113120.557:INFO:third_party\webrtc\rtc_base\cpu_info.cc:77] Available number of cores: 4
+[1764:16988:0521/113120.682:INFO:third_party\webrtc\rtc_base\cpu_info.cc:77] Available number of cores: 4
+[7112:2628:0521/113120.795:INFO:third_party\webrtc\rtc_base\cpu_info.cc:77] Available number of cores: 4
+[6608:18092:0521/113121.966:INFO:third_party\webrtc\rtc_base\cpu_info.cc:77] Available number of cores: 4
+[4204:6128:0521/113122.128:INFO:CONSOLE:0] "The resource https://www.googletagservices.com/tag/js/gpt.js was preloaded using link preload but not used within a few seconds from the window's load event. Please make sure it has an appropriate `as` value and it is preloaded intentionally.", source: https://www.chess.com/play (0)
+[16164:7712:0521/113122.151:INFO:third_party\webrtc\rtc_base\cpu_info.cc:77] Available number of cores: 4
+[19816:14632:0521/113122.263:INFO:third_party\webrtc\rtc_base\cpu_info.cc:77] Available number of cores: 4
+[3932:16048:0521/113122.765:INFO:third_party\webrtc\rtc_base\cpu_info.cc:77] Available number of cores: 4
+[4204:6128:0521/113124.466:INFO:CONSOLE:2] "Uncaught (in promise) Error: Object "apstag" was not found in time", source: https://dn0qt3r0xannq.cloudfront.net/chess-RXC9HVsKRD/chess-default/prebid-wrapper.js (2)
+[4204:6128:0521/113124.466:INFO:CONSOLE:2] "Uncaught (in promise) Error: Object "apstag" was not found in time", source: https://dn0qt3r0xannq.cloudfront.net/chess-RXC9HVsKRD/chess-default/prebid-wrapper.js (2)
+[7628:20384:0521/113125.007:INFO:third_party\webrtc\rtc_base\cpu_info.cc:77] Available number of cores: 4
+[11516:7936:0521/113125.008:INFO:third_party\webrtc\rtc_base\cpu_info.cc:77] Available number of cores: 4
+[10484:18044:0521/113125.029:INFO:third_party\webrtc\rtc_base\cpu_info.cc:77] Available number of cores: 4
+[19884:16208:0521/113125.030:INFO:third_party\webrtc\rtc_base\cpu_info.cc:77] Available number of cores: 4
+[6824:20468:0521/113125.039:INFO:third_party\webrtc\rtc_base\cpu_info.cc:77] Available number of cores: 4
+[15804:18568:0521/113125.096:INFO:third_party\webrtc\rtc_base\cpu_info.cc:77] Available number of cores: 4
+[10952:13984:0521/113125.285:INFO:third_party\webrtc\rtc_base\cpu_info.cc:77] Available number of cores: 4
+[14804:13128:0521/113125.481:ERROR:net\socket\ssl_client_socket_impl.cc:924] handshake failed; returned -1, SSL error code 1, net_error -200
+[18896:20984:0521/113125.505:INFO:third_party\webrtc\rtc_base\cpu_info.cc:77] Available number of cores: 4
+[14804:13128:0521/113125.543:ERROR:net\socket\ssl_client_socket_impl.cc:924] handshake failed; returned -1, SSL error code 1, net_error -200
+[4204:3460:0521/113125.741:ERROR:google_apis\gcm\engine\registration_request.cc:291] Registration response error message: DEPRECATED_ENDPOINT
+[4204:6128:0521/113127.138:INFO:CONSOLE:0] "The resource https://www.googletagservices.com/tag/js/gpt.js was preloaded using link preload but not used within a few seconds from the window's load event. Please make sure it has an appropriate `as` value and it is preloaded intentionally.", source: https://www.chess.com/play (0)
+[14804:13128:0521/113127.139:ERROR:net\socket\ssl_client_socket_impl.cc:924] handshake failed; returned -1, SSL error code 1, net_error -200
+[14804:13128:0521/113127.292:ERROR:net\socket\ssl_client_socket_impl.cc:924] handshake failed; returned -1, SSL error code 1, net_error -200
+[14804:13128:0521/113127.564:ERROR:net\socket\ssl_client_socket_impl.cc:924] handshake failed; returned -1, SSL error code 1, net_error -200
+[14804:13128:0521/113127.565:ERROR:net\socket\ssl_client_socket_impl.cc:924] handshake failed; returned -1, SSL error code 1, net_error -200
+[4204:6128:0521/113131.284:INFO:CONSOLE:0] "The resource https://www.googletagservices.com/tag/js/gpt.js was preloaded using link preload but not used within a few seconds from the window's load event. Please make sure it has an appropriate `as` value and it is preloaded intentionally.", source: https://www.chess.com/play (0)
+[4204:6128:0521/113143.688:INFO:CONSOLE:2297] "document.domain mutation is ignored because the surrounding agent cluster is origin-keyed.", source: https://www.chess.com/play/online (2297)
+[4204:6128:0521/113144.212:INFO:CONSOLE:4] "Version: 2026.5.3 / 1.172.0", source: https://www.chess.com/bundles/app/js/sentry.client.ab73093b.js (4)
+[4204:6128:0521/113144.903:INFO:CONSOLE:4] "CHESSBOARD VERSION: 1.172.0", source: https://www.chess.com/bundles/app/js/sentry.client.ab73093b.js (4)
+[4204:6128:0521/113145.121:INFO:CONSOLE:4] "canModifyExistingMovesOnMainLine is not an editable option in this mode.", source: https://www.chess.com/bundles/app/js/sentry.client.ab73093b.js (4)
+[4204:6128:0521/113145.280:INFO:CONSOLE:4] "[GPT] PubAdsService.setTargeting is deprecated, use googletag.setConfig({targeting: ...}) instead.
+https://goo.gle/gpt-message#170", source: https://www.chess.com/bundles/app/js/sentry.client.ab73093b.js (4)
+[4204:6128:0521/113145.370:INFO:CONSOLE:4] "%craven%c Raven v1.20.0-69wxiu background-color:#000;margin-left:1px;padding:1px 3px;font-size:0.75em;color:#ffffff; font-size:0.9em;", source: https://www.chess.com/bundles/app/js/sentry.client.ab73093b.js (4)
+[4204:6128:0521/113145.439:INFO:CONSOLE:4] "[GPT] Slot.setTargeting is deprecated, use Slot.setConfig({targeting: ...}) instead.
+https://goo.gle/gpt-message#171", source: https://www.chess.com/bundles/app/js/sentry.client.ab73093b.js (4)
+[4204:6128:0521/113145.530:INFO:CONSOLE:4] "[GPT] Using deprecated googletag.encryptedSignalProviders. Please use googletag.secureSignalProviders instead.
+https://goo.gle/gpt-message#155", source: https://www.chess.com/bundles/app/js/sentry.client.ab73093b.js (4)
+[18564:7720:0521/113146.018:INFO:third_party\webrtc\rtc_base\cpu_info.cc:77] Available number of cores: 4
+[4204:468:0521/113146.188:INFO:chrome\browser\extensions\extension_garbage_collector.cc:188] Garbage collection for extensions on file thread is complete.
+[13676:6044:0521/113147.052:INFO:third_party\webrtc\rtc_base\cpu_info.cc:77] Available number of cores: 4
+[6292:16796:0521/113147.220:INFO:third_party\webrtc\rtc_base\cpu_info.cc:77] Available number of cores: 4
+[4204:6128:0521/113147.408:INFO:CONSOLE:0] "The resource https://www.googletagservices.com/tag/js/gpt.js was preloaded using link preload but not used within a few seconds from the window's load event. Please make sure it has an appropriate `as` value and it is preloaded intentionally.", source: https://www.chess.com/play/online (0)
+[4204:6128:0521/113149.615:INFO:CONSOLE:2] "Uncaught (in promise) Error: Object "apstag" was not found in time", source: https://dn0qt3r0xannq.cloudfront.net/chess-RXC9HVsKRD/chess-default/prebid-wrapper.js (2)
+[4204:6128:0521/113149.624:INFO:CONSOLE:2] "Uncaught (in promise) Error: Object "apstag" was not found in time", source: https://dn0qt3r0xannq.cloudfront.net/chess-RXC9HVsKRD/chess-default/prebid-wrapper.js (2)
+[1660:12388:0521/113149.812:INFO:third_party\webrtc\rtc_base\cpu_info.cc:77] Available number of cores: 4
+[21076:276:0521/113149.813:INFO:third_party\webrtc\rtc_base\cpu_info.cc:77] Available number of cores: 4
+[9644:2520:0521/113149.816:INFO:third_party\webrtc\rtc_base\cpu_info.cc:77] Available number of cores: 4
+[16476:12820:0521/113149.867:INFO:third_party\webrtc\rtc_base\cpu_info.cc:77] Available number of cores: 4
+[6440:6020:0521/113149.876:INFO:third_party\webrtc\rtc_base\cpu_info.cc:77] Available number of cores: 4
+[6448:5888:0521/113149.876:INFO:third_party\webrtc\rtc_base\cpu_info.cc:77] Available number of cores: 4
+[5156:15712:0521/113149.944:INFO:third_party\webrtc\rtc_base\cpu_info.cc:77] Available number of cores: 4
+[4380:20904:0521/113150.030:INFO:third_party\webrtc\rtc_base\cpu_info.cc:77] Available number of cores: 4
+[4204:3460:0521/113150.328:ERROR:google_apis\gcm\engine\registration_request.cc:291] Registration response error message: DEPRECATED_ENDPOINT
+[14804:13128:0521/113150.581:ERROR:net\socket\ssl_client_socket_impl.cc:924] handshake failed; returned -1, SSL error code 1, net_error -200
+[14804:13128:0521/113150.622:ERROR:net\socket\ssl_client_socket_impl.cc:924] handshake failed; returned -1, SSL error code 1, net_error -200
+[14804:13128:0521/113151.033:ERROR:net\socket\ssl_client_socket_impl.cc:924] handshake failed; returned -1, SSL error code 1, net_error -200
+[8760:13980:0521/113151.248:INFO:third_party\webrtc\rtc_base\cpu_info.cc:77] Available number of cores: 4
+[14804:13128:0521/113151.295:ERROR:net\socket\ssl_client_socket_impl.cc:924] handshake failed; returned -1, SSL error code 1, net_error -200
+[14804:13128:0521/113151.325:ERROR:net\socket\ssl_client_socket_impl.cc:924] handshake failed; returned -1, SSL error code 1, net_error -200
+[14804:13128:0521/113151.368:ERROR:net\socket\ssl_client_socket_impl.cc:924] handshake failed; returned -1, SSL error code 1, net_error -200
+[4204:6128:0521/113152.233:INFO:CONSOLE:0] "The resource https://www.googletagservices.com/tag/js/gpt.js was preloaded using link preload but not used within a few seconds from the window's load event. Please make sure it has an appropriate `as` value and it is preloaded intentionally.", source: https://www.chess.com/game/169009957680 (0)
+[14804:13128:0521/113152.427:ERROR:net\socket\ssl_client_socket_impl.cc:924] handshake failed; returned -1, SSL error code 1, net_error -200
+[14804:13128:0521/113153.179:ERROR:net\socket\ssl_client_socket_impl.cc:924] handshake failed; returned -1, SSL error code 1, net_error -200
+[4204:6128:0521/113157.329:INFO:CONSOLE:0] "The resource https://www.googletagservices.com/tag/js/gpt.js was preloaded using link preload but not used within a few seconds from the window's load event. Please make sure it has an appropriate `as` value and it is preloaded intentionally.", source: https://www.chess.com/game/169009957680 (0)
+[4204:6128:0521/113220.820:INFO:CONSOLE:0] "The resource https://www.googletagservices.com/tag/js/gpt.js was preloaded using link preload but not used within a few seconds from the window's load event. Please make sure it has an appropriate `as` value and it is preloaded intentionally.", source: https://www.chess.com/game/169009957680 (0)
+[4204:3460:0521/113245.453:ERROR:google_apis\gcm\engine\registration_request.cc:291] Registration response error message: DEPRECATED_ENDPOINT
+[4204:10852:0521/113246.215:INFO:rlz\lib\rlz_lib.cc:442] Attempting to send RLZ ping brand=CHBD
+[4204:10852:0521/113246.513:INFO:rlz\lib\rlz_lib.cc:451] Succeeded in sending RLZ ping
+[6536:14800:0521/113248.333:ERROR:media\base\status.h:501] DecoderStatus::0
+[16916:8384:0521/113254.415:INFO:third_party\webrtc\rtc_base\cpu_info.cc:77] Available number of cores: 4
+[4204:6128:0521/113257.564:INFO:CONSOLE:0] "The resource https://www.googletagservices.com/tag/js/gpt.js was preloaded using link preload but not used within a few seconds from the window's load event. Please make sure it has an appropriate `as` value and it is preloaded intentionally.", source: https://www.chess.com/game/169009957680 (0)
+[6536:14800:0521/113257.851:ERROR:media\base\status.h:501] DecoderStatus::0
