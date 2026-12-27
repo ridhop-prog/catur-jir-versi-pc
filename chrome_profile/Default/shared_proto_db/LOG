@@ -1,3 +1,5 @@
-2026/06/22-18:15:42.571 5074 Reusing MANIFEST D:\game ngeselin\catur\chrome_profile\Default\shared_proto_db/MANIFEST-000001
-2026/06/22-18:15:42.572 5074 Recovering log #4
-2026/06/22-18:15:42.575 5074 Reusing old log D:\game ngeselin\catur\chrome_profile\Default\shared_proto_db/000004.log 
+2026/12/20-22:40:53.926 51a0 Recovering log #89
+2026/12/20-22:40:53.933 51a0 Level-0 table #91: started
+2026/12/20-22:40:53.940 51a0 Level-0 table #91: 9905 bytes OK
+2026/12/20-22:40:53.949 51a0 Delete type=0 #89
+2026/12/20-22:40:53.949 51a0 Delete type=3 #87

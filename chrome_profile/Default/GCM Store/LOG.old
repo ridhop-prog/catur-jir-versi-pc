@@ -1,3 +1,13 @@
-2026/06/22-16:13:07.920 79cc Reusing MANIFEST D:\game ngeselin\catur\chrome_profile\Default\GCM Store/MANIFEST-000001
-2026/06/22-16:13:07.920 79cc Recovering log #3
-2026/06/22-16:13:08.000 79cc Reusing old log D:\game ngeselin\catur\chrome_profile\Default\GCM Store/000003.log 
+2026/12/20-22:26:37.078 4fd8 Recovering log #48
+2026/12/20-22:26:37.079 4fd8 Level-0 table #50: started
+2026/12/20-22:26:37.092 4fd8 Level-0 table #50: 620 bytes OK
+2026/12/20-22:26:37.119 4fd8 Delete type=0 #48
+2026/12/20-22:26:37.119 4fd8 Delete type=3 #46
+2026/12/20-22:26:37.139 20b0 Compacting 4@0 + 0@1 files
+2026/12/20-22:26:37.141 20b0 Generated table #52@0: 19 keys, 1651 bytes
+2026/12/20-22:26:37.141 20b0 Compacted 4@0 + 0@1 files => 1651 bytes
+2026/12/20-22:26:37.142 20b0 compacted to: files[ 0 1 0 0 0 0 0 ]
+2026/12/20-22:26:37.143 20b0 Delete type=2 #3
+2026/12/20-22:26:37.143 20b0 Delete type=2 #8
+2026/12/20-22:26:37.143 20b0 Delete type=2 #47
+2026/12/20-22:26:37.143 20b0 Delete type=2 #50

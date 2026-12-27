@@ -1,3 +1,5 @@
-2026/06/22-16:10:07.156 35b4 Reusing MANIFEST D:\game ngeselin\catur\chrome_profile\Default\Service Worker\Database/MANIFEST-000001
-2026/06/22-16:10:07.157 35b4 Recovering log #3
-2026/06/22-16:10:07.161 35b4 Reusing old log D:\game ngeselin\catur\chrome_profile\Default\Service Worker\Database/000003.log 
+2026/12/20-22:40:53.547 51a0 Recovering log #59
+2026/12/20-22:40:53.549 51a0 Level-0 table #61: started
+2026/12/20-22:40:53.553 51a0 Level-0 table #61: 1201 bytes OK
+2026/12/20-22:40:53.602 51a0 Delete type=0 #59
+2026/12/20-22:40:53.602 51a0 Delete type=3 #57

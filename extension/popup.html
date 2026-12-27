@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { width: 300px; font-family: 'Segoe UI', system-ui, sans-serif; background: #0e1116; color: #e8ecf1; font-size: 13px; }
+  .wrap { padding: 14px 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+  h1 { font-size: 14px; }
+  h1 small { display: block; font-size: 10px; color: #6b7684; font-weight: 500; }
+  .status { background: #171c24; border: 1px solid rgba(255,255,255,.07); border-radius: 10px; padding: 10px 12px; font-size: 12px; line-height: 1.7; }
+  .status b { color: #2dd4bf; }
+  .row { display: flex; gap: 8px; }
+  button { flex: 1; padding: 9px; border-radius: 9px; border: 1px solid rgba(255,255,255,.08); background: #1f2630; color: #e8ecf1; font-weight: 600; cursor: pointer; font-size: 12px; }
+  button.primary { background: #2dd4bf; color: #06231f; border: none; }
+  button.danger { background: #f87171; color: #fff; border: none; }
+  button:disabled { opacity: .45; }
+  label { display: flex; align-items: center; justify-content: space-between; font-size: 12px; padding: 3px 0; }
+  select, input[type=number] { background: #1f2630; color: #e8ecf1; border: 1px solid rgba(255,255,255,.08); border-radius: 7px; padding: 5px 8px; font-size: 12px; }
+  .warn { font-size: 10px; color: #6b7684; text-align: center; }
+  a { color: #2dd4bf; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>♚ Grandmaster AI<small>AUTOPLAY CHESS.COM</small></h1>
+  <div class="status" id="status">Memuat…</div>
+  <div class="row">
+    <button id="btn-start" class="primary">▶ Start</button>
+    <button id="btn-stop" class="danger">⏹ Stop</button>
+  </div>
+  <div class="row">
+    <button id="btn-force" title="Langkah paksa">♟ Force</button>
+    <button id="btn-sync" title="Sinkron ulang">🔄 Sync</button>
+    <button id="btn-resign" title="Menyerah">🏳️</button>
+  </div>
+  <label>Warna
+    <select id="cfg-color">
+      <option value="auto">Auto</option>
+      <option value="white">Putih</option>
+      <option value="black">Hitam</option>
+    </select>
+  </label>
+  <label>Level <input type="number" id="cfg-level" min="1" max="8" style="width:56px;"></label>
+  <label>Kecepatan
+    <select id="cfg-speed">
+      <option value="human">Human</option>
+      <option value="fast">Fast</option>
+      <option value="turbo">Turbo</option>
+    </select>
+  </label>
+  <label>Stealth <input type="checkbox" id="cfg-stealth"></label>
+  <label>Auto antri <input type="checkbox" id="cfg-queue"></label>
+  <label>Auto resign <input type="checkbox" id="cfg-resign"></label>
+  <label>Max game/sesi <input type="number" id="cfg-max" min="0" max="200" style="width:56px;"></label>
+  <div class="warn">⚠️ Akun cadangan wajib — otomasi melanggar ToS Chess.com.<br>Klik sintetis terdeteksi (isTrusted=false).</div>
+</div>
+<script src="popup.js"></script>
+</body>
+</html>
