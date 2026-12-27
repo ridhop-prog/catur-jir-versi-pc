@@ -151,9 +151,10 @@ svg.ic {
 /* ===== MODE VISIBILITY ===== */
 body.mode-bot .engine-only { display: none !important; }
 body.mode-engine .bot-only { display: none !important; }
-body:not(.mode-bot) #header-elo { display: none !important; }
+body:not(.mode-bot) #header-elo,
+body:not(.mode-bot) #header-elo-sep { display: none !important; }
 
-/* ===== TOP HEADER ===== */
+/* ===== TOP HEADER (MINIMALIST EDITORIAL BAR) ===== */
 .header {
     position: sticky; top: 0; z-index: 50;
     background: var(--header-bg);
@@ -163,106 +164,83 @@ body:not(.mode-bot) #header-elo { display: none !important; }
 }
 .header-inner {
     max-width: 1320px; margin: 0 auto;
-    padding: 10px 20px;
+    padding: 9px 22px;
     display: flex; align-items: center; gap: 12px;
 }
-.header-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.header-sep { width: 1px; height: 22px; background: var(--line); flex-shrink: 0; }
+.header-left { display: flex; align-items: center; gap: 11px; min-width: 0; }
+.header-sep { width: 1px; height: 17px; background: var(--line-strong); flex-shrink: 0; }
 .header-sep[hidden] { display: none !important; }
 
 .btn-back-mode {
-    height: 32px; padding: 0 11px;
+    height: 30px; padding: 0 7px;
     display: inline-flex; align-items: center; gap: 6px;
-    background: var(--surface-2);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius-sm);
-    font-size: 0.76rem; font-weight: 600; font-family: var(--font-ui);
+    background: transparent;
+    border: none;
+    border-radius: 6px;
+    font-size: 0.78rem; font-weight: 500; font-family: var(--font-ui);
     color: var(--text-2); cursor: pointer;
-    transition: background 0.15s, border-color 0.15s, color 0.15s;
+    transition: background 0.14s, color 0.14s;
     white-space: nowrap;
 }
 .btn-back-mode:hover { background: var(--surface-3); color: var(--text); }
 .btn-back-mode[hidden] { display: none !important; }
 
 .logo {
-    width: 32px; height: 32px;
+    width: 26px; height: 26px;
     display: flex; align-items: center; justify-content: center;
-    background: var(--accent);
+    background: #14171a;
     color: #ffffff;
-    border-radius: 8px;
+    border-radius: 6px;
     flex-shrink: 0;
 }
-html[data-theme="dark"] .logo { color: #042118; }
-.logo svg { width: 17px; height: 17px; fill: currentColor; stroke: none; }
+html[data-theme="dark"] .logo { background: #f3f5f4; color: #111827; }
+.logo svg { width: 14px; height: 14px; fill: currentColor; stroke: none; }
 
-.brand { display: flex; flex-direction: column; line-height: 1.15; min-width: 0; }
+.brand { display: flex; align-items: center; gap: 8px; line-height: 1; min-width: 0; }
 .brand-name {
     font-family: var(--font-display);
-    font-weight: 800; font-size: 0.88rem;
-    letter-spacing: 0.1px; color: var(--text);
+    font-weight: 800; font-size: 0.85rem;
+    letter-spacing: 0.45px; color: var(--text);
     white-space: nowrap;
-}
-.brand-sub {
-    font-family: var(--font-mono);
-    font-size: 0.62rem; font-weight: 500;
-    color: var(--text-3); letter-spacing: 0.75px;
-    text-transform: uppercase; white-space: nowrap;
 }
 
-.workspace-mode-pill {
-    display: inline-flex; align-items: center; gap: 6px;
-    padding: 5px 11px; margin-left: 4px;
-    border-radius: 7px;
-    font-size: 0.72rem; font-weight: 600;
+.workspace-mode-crumb {
+    display: inline-flex; align-items: center; gap: 8px;
+    font-family: var(--font-mono);
+    font-size: 0.79rem; font-weight: 500;
+    color: var(--text-2);
     white-space: nowrap;
 }
-.workspace-mode-pill[hidden] { display: none !important; }
-.workspace-mode-pill.is-bot {
-    background: var(--accent); color: var(--accent-ink);
-    border: 1px solid var(--accent);
-}
-.workspace-mode-pill.is-engine {
-    background: var(--sky-bg); color: var(--sky-text);
-    border: 1px solid var(--sky-border);
-}
+.workspace-mode-crumb[hidden] { display: none !important; }
+.workspace-mode-crumb .slash { color: var(--text-4); font-weight: 400; }
 
 .header-right {
     margin-left: auto;
-    display: flex; align-items: center; gap: 8px;
+    display: flex; align-items: center; gap: 12px;
     flex-wrap: nowrap;
 }
 
 .icon-btn {
-    width: 32px; height: 32px;
+    width: 28px; height: 28px;
     display: inline-flex; align-items: center; justify-content: center;
-    background: var(--surface);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius-sm);
+    background: transparent;
+    border: none;
+    border-radius: 6px;
     cursor: pointer; color: var(--text-2);
-    transition: background 0.15s, color 0.15s;
+    transition: background 0.14s, color 0.14s;
 }
 .icon-btn:hover { background: var(--surface-3); color: var(--text); }
 
 .status-indicator {
-    display: inline-flex; align-items: center; gap: 6px;
-    height: 30px; padding: 0 11px;
-    font-size: 0.74rem; font-weight: 600;
-    background: var(--success-bg);
-    border: 1px solid var(--success-bd);
-    border-radius: 999px;
-    color: var(--success);
+    display: inline-flex; align-items: center; gap: 7px;
+    font-size: 0.78rem; font-weight: 600;
+    background: transparent;
+    border: none;
+    color: var(--text);
     white-space: nowrap;
 }
-.status-indicator.is-running {
-    background: var(--accent-soft);
-    border-color: var(--accent-border);
-    color: var(--accent);
-}
-.status-indicator.is-error {
-    background: var(--error-bg);
-    border-color: var(--error-bd);
-    color: var(--error);
-}
+.status-indicator.is-running { color: var(--accent); }
+.status-indicator.is-error { color: var(--error); }
 .status-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--text-4); flex-shrink: 0; }
 .status-dot.online { background: var(--success); }
 .status-dot.running { background: var(--accent); animation: pulse 1.3s infinite; }
@@ -270,32 +248,30 @@ html[data-theme="dark"] .logo { color: #042118; }
 @keyframes pulse { 50% { opacity: 0.35; } }
 
 .header-badge {
-    height: 32px; padding: 0 10px;
     display: inline-flex; align-items: center;
-    background: var(--surface-3);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius-sm);
-    font-size: 0.72rem; font-weight: 600; font-family: var(--font-mono);
+    background: transparent;
+    border: none;
+    font-size: 0.78rem; font-weight: 500; font-family: var(--font-mono);
     color: var(--text-2); white-space: nowrap;
 }
 #header-time {
     font-family: var(--font-mono);
-    color: var(--text-3); font-size: 0.75rem;
-    padding: 0 2px;
+    color: var(--text-2); font-size: 0.78rem;
+    font-weight: 500;
 }
 
 .btn-close-app {
-    height: 32px; padding: 0 12px;
+    height: 28px; padding: 0 7px;
     display: inline-flex; align-items: center; gap: 5px;
-    background: var(--error-bg);
-    border: 1px solid var(--error-bd);
-    border-radius: var(--radius-sm);
-    font-size: 0.75rem; font-weight: 600; font-family: var(--font-ui);
+    background: transparent;
+    border: none;
+    border-radius: 6px;
+    font-size: 0.78rem; font-weight: 600; font-family: var(--font-ui);
     color: var(--error); cursor: pointer;
-    transition: background 0.15s, color 0.15s, border-color 0.15s;
+    transition: background 0.14s, color 0.14s;
     white-space: nowrap;
 }
-.btn-close-app:hover { background: var(--error); border-color: var(--error); color: #ffffff; }
+.btn-close-app:hover { background: var(--error-bg); color: #b91c1c; }
 
 /* ===== LANDING MODE PICKER (2 PANEL PILIHAN) ===== */
 .app-wrapper { min-height: 100vh; display: flex; flex-direction: column; }
@@ -1052,18 +1028,20 @@ html[data-theme="dark"] .toast { background: #f3f5f4; color: #111827; }
                 </div>
                 <div class="brand">
                     <span class="brand-name">GRANDMASTER AI</span>
-                    <span class="brand-sub" id="brand-sub-text">SUPER-GM CHESS SUITE</span>
+                    <span id="active-workspace-badge" class="workspace-mode-crumb" hidden><span class="slash">/</span><span id="active-workspace-label">Bot + Engine</span></span>
                 </div>
-                <span id="active-workspace-badge" class="workspace-mode-pill" hidden></span>
             </div>
             <div class="header-right">
-                <button id="btn-theme" class="icon-btn" title="Ganti tema gelap / terang"></button>
                 <div class="status-indicator" id="status-pill">
                     <span class="status-dot" id="status-dot"></span>
                     <span id="status-text">Memuat…</span>
                 </div>
-                <span class="header-badge bot-only" id="header-elo">ELO: —</span>
+                <span id="header-elo-sep" class="header-sep bot-only"></span>
+                <span class="header-badge bot-only" id="header-elo">ELO —</span>
+                <span class="header-sep"></span>
                 <span id="header-time">00:00</span>
+                <span class="header-sep"></span>
+                <button id="btn-theme" class="icon-btn" title="Ganti tema gelap / terang"></button>
                 <button id="btn-close-app" class="btn-close-app" title="Tutup aplikasi &amp; hentikan server">
                     <svg class="ic" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
                     <span>Tutup</span>
@@ -1659,22 +1637,14 @@ html[data-theme="dark"] .toast { background: #f3f5f4; color: #111827; }
         var backBtn = document.getElementById('btn-back-mode');
         var sep = document.getElementById('header-sep');
         var badge = document.getElementById('active-workspace-badge');
-        var sub = document.getElementById('brand-sub-text');
+        var badgeLbl = document.getElementById('active-workspace-label');
 
         if (picker) picker.hidden = true;
         if (work) work.hidden = false;
         if (backBtn) backBtn.hidden = false;
         if (sep) sep.hidden = false;
-        if (badge) {
-            badge.hidden = false;
-            badge.className = 'workspace-mode-pill ' + (m === 'engine' ? 'is-engine' : 'is-bot');
-            badge.innerHTML = m === 'engine'
-                ? (ICON_ENG_SM + '<span>Engine Tanpa Bot</span>')
-                : (ICON_BOT_SM + '<span>Bot + Engine</span>');
-        }
-        if (sub) {
-            sub.textContent = m === 'engine' ? 'ENGINE MANUAL · 0MS PRE-THINKING' : 'CHESS BOT + ENGINE DASHBOARD';
-        }
+        if (badge) badge.hidden = false;
+        if (badgeLbl) badgeLbl.textContent = m === 'engine' ? 'Engine Tanpa Bot' : 'Bot + Engine';
         switchTab('kontrol');
         updateStartBtnState();
         if (!botState.is_running) {
@@ -1698,14 +1668,12 @@ html[data-theme="dark"] .toast { background: #f3f5f4; color: #111827; }
         var backBtn = document.getElementById('btn-back-mode');
         var sep = document.getElementById('header-sep');
         var badge = document.getElementById('active-workspace-badge');
-        var sub = document.getElementById('brand-sub-text');
 
         if (work) work.hidden = true;
         if (picker) picker.hidden = false;
         if (backBtn) backBtn.hidden = true;
         if (sep) sep.hidden = true;
         if (badge) badge.hidden = true;
-        if (sub) sub.textContent = 'SUPER-GM CHESS SUITE';
         try { window.scrollTo({ top: 0, behavior: 'instant' }); } catch (e) {}
     }
 
@@ -2088,7 +2056,7 @@ html[data-theme="dark"] .toast { background: #f3f5f4; color: #111827; }
             document.getElementById('elo-current').textContent = data.current_elo || '—';
         }
         if (data.current_elo) {
-            document.getElementById('header-elo').textContent = 'ELO: ' + data.current_elo;
+            document.getElementById('header-elo').textContent = 'ELO ' + data.current_elo;
         }
         if (data.target_elo !== undefined) {
             var te = document.getElementById('cfg-target-elo');
