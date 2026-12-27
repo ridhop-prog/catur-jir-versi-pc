@@ -240,8 +240,8 @@ _LOADING_HTML = """<!DOCTYPE html>
   *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
   html, body {
     width: 100%; height: 100%;
-    background: #f8fafc;
-    color: #0f172a;
+    background: #f6f7f5;
+    color: #111827;
     font-family: 'Segoe UI', 'Inter', system-ui, -apple-system, sans-serif;
     -webkit-font-smoothing: antialiased;
     overflow: hidden;
@@ -251,36 +251,35 @@ _LOADING_HTML = """<!DOCTYPE html>
     align-items: center;
     justify-content: center;
     background:
-      radial-gradient(640px 420px at 50% 35%, rgba(37, 99, 235, 0.08), transparent 70%),
-      radial-gradient(520px 360px at 80% 80%, rgba(15, 23, 42, 0.05), transparent 70%),
-      #f8fafc;
+      radial-gradient(640px 420px at 50% 35%, rgba(4, 99, 77, 0.08), transparent 70%),
+      #f6f7f5;
     transition: opacity 0.22s ease;
   }
   body.fade-out { opacity: 0; }
   .loader-card {
-    width: min(90vw, 420px);
+    width: min(90vw, 410px);
     background: #ffffff;
-    border: 1px solid #e2e8f0;
-    border-radius: 24px;
-    padding: 40px 34px 34px;
+    border: 1px solid #cdd3cc;
+    border-radius: 16px;
+    padding: 36px 32px 30px;
     text-align: center;
-    box-shadow: 0 4px 12px rgba(15, 23, 42, 0.04), 0 24px 60px rgba(15, 23, 42, 0.08);
-    animation: cardIn 0.35s cubic-bezier(.2,.8,.2,1) both;
+    box-shadow: 0 2px 6px rgba(17, 24, 39, 0.04), 0 18px 46px rgba(17, 24, 39, 0.07);
+    animation: cardIn 0.3s cubic-bezier(.2,.8,.2,1) both;
   }
   @keyframes cardIn {
-    from { opacity: 0; transform: translateY(10px) scale(0.985); }
+    from { opacity: 0; transform: translateY(8px) scale(0.99); }
     to   { opacity: 1; transform: translateY(0) scale(1); }
   }
   .logo-wrap {
     position: relative;
-    width: 76px; height: 76px;
-    margin: 0 auto 22px;
+    width: 66px; height: 66px;
+    margin: 0 auto 20px;
     display: flex; align-items: center; justify-content: center;
   }
   .logo-ring {
     position: absolute; inset: -6px;
-    border-radius: 24px;
-    border: 2px solid rgba(37, 99, 235, 0.22);
+    border-radius: 18px;
+    border: 2px solid rgba(4, 99, 77, 0.25);
     animation: ringPulse 1.8s ease-out infinite;
   }
   @keyframes ringPulse {
@@ -288,36 +287,37 @@ _LOADING_HTML = """<!DOCTYPE html>
     100% { transform: scale(1.16); opacity: 0; }
   }
   .logo-box {
-    width: 76px; height: 76px;
-    border-radius: 20px;
-    background: linear-gradient(145deg, #0f172a, #1e293b);
+    width: 66px; height: 66px;
+    border-radius: 14px;
+    background: #04634d;
     color: #ffffff;
-    font-size: 2.3rem;
     display: flex; align-items: center; justify-content: center;
-    box-shadow: 0 12px 28px rgba(15, 23, 42, 0.22);
+    box-shadow: 0 10px 24px rgba(4, 99, 77, 0.24);
     position: relative; z-index: 2;
   }
+  .logo-box svg { width: 32px; height: 32px; fill: currentColor; }
   .title {
-    font-size: 1.35rem;
+    font-size: 1.28rem;
     font-weight: 800;
-    letter-spacing: -0.4px;
-    color: #0f172a;
+    letter-spacing: -0.3px;
+    color: #111827;
   }
   .subtitle {
     margin-top: 5px;
-    font-size: 0.72rem;
+    font-family: 'Consolas', 'JetBrains Mono', monospace;
+    font-size: 0.68rem;
     font-weight: 600;
-    letter-spacing: 1.6px;
+    letter-spacing: 1.4px;
     text-transform: uppercase;
-    color: #64748b;
+    color: #6b7280;
   }
   .bar-wrap {
-    margin-top: 28px;
+    margin-top: 26px;
     width: 100%;
-    height: 8px;
+    height: 7px;
     border-radius: 999px;
-    background: #f1f5f9;
-    border: 1px solid #e2e8f0;
+    background: #f2f4f1;
+    border: 1px solid #e1e4df;
     overflow: hidden;
     position: relative;
   }
@@ -325,7 +325,7 @@ _LOADING_HTML = """<!DOCTYPE html>
     height: 100%;
     width: 14%;
     border-radius: 999px;
-    background: linear-gradient(90deg, #2563eb, #3b82f6, #0ea5e9);
+    background: linear-gradient(90deg, #04634d, #0d9488, #04634d);
     background-size: 200% 100%;
     animation: shimmer 1.6s linear infinite;
     transition: width 0.35s cubic-bezier(.2,.8,.2,1);
@@ -335,12 +335,12 @@ _LOADING_HTML = """<!DOCTYPE html>
     100% { background-position: -100% 0; }
   }
   .status-row {
-    margin-top: 14px;
+    margin-top: 13px;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    font-size: 0.78rem;
-    color: #475569;
+    font-size: 0.76rem;
+    color: #374151;
   }
   .status-text {
     display: inline-flex;
@@ -351,8 +351,8 @@ _LOADING_HTML = """<!DOCTYPE html>
   .spinner {
     width: 13px; height: 13px;
     border-radius: 50%;
-    border: 2px solid #cbd5e1;
-    border-top-color: #2563eb;
+    border: 2px solid #d1d5db;
+    border-top-color: #04634d;
     animation: spin 0.75s linear infinite;
     flex-shrink: 0;
   }
@@ -360,26 +360,27 @@ _LOADING_HTML = """<!DOCTYPE html>
   .pct {
     font-family: 'Consolas', 'JetBrains Mono', monospace;
     font-weight: 700;
-    font-size: 0.76rem;
-    color: #2563eb;
+    font-size: 0.74rem;
+    color: #04634d;
   }
   .err-box {
     display: none;
-    margin-top: 18px;
-    padding: 12px 14px;
-    border-radius: 12px;
+    margin-top: 16px;
+    padding: 11px 13px;
+    border-radius: 9px;
     background: #fef2f2;
-    border: 1px solid #fecaca;
+    border: 1px solid #f5bcbc;
     color: #b91c1c;
-    font-size: 0.76rem;
+    font-size: 0.75rem;
     line-height: 1.45;
     text-align: left;
   }
   .err-box.show { display: block; }
   .foot {
-    margin-top: 24px;
-    font-size: 0.68rem;
-    color: #94a3b8;
+    margin-top: 22px;
+    font-family: 'Consolas', 'JetBrains Mono', monospace;
+    font-size: 0.66rem;
+    color: #6b7280;
   }
 </style>
 </head>
@@ -387,10 +388,10 @@ _LOADING_HTML = """<!DOCTYPE html>
   <div class="loader-card">
     <div class="logo-wrap">
       <div class="logo-ring"></div>
-      <div class="logo-box">♚</div>
+      <div class="logo-box"><svg viewBox="0 0 24 24"><path d="M12 2a1.2 1.2 0 0 1 1.2 1.2V4.5h1.5a1 1 0 1 1 0 2h-1.5v1.3c2.3.5 4.2 2.4 4.2 5 0 1.8-.9 3.4-2.1 4.4l.7 2.8H8l.7-2.8C7.5 16.2 6.6 14.6 6.6 12.8c0-2.6 1.9-4.5 4.2-5V6.5H9.3a1 1 0 1 1 0-2h1.5V3.2A1.2 1.2 0 0 1 12 2ZM6 21a1 1 0 0 1 1-1h10a1 1 0 1 1 0 2H7a1 1 0 0 1-1-1Z"/></svg></div>
     </div>
     <div class="title">GRANDMASTER AI</div>
-    <div class="subtitle">Super-GM Chess Desktop Suite</div>
+    <div class="subtitle">SUPER-GM CHESS SUITE</div>
 
     <div class="bar-wrap">
       <div class="bar-fill" id="bar-fill"></div>
@@ -559,7 +560,7 @@ def main():
             height=800,
             resizable=True,
             min_size=(375, 600),
-            background_color="#f8fafc",
+            background_color="#f6f7f5",
         )
         _desktop_window = win
         webview.start(func=_boot_and_load, args=(win, port, already_up, t0))
