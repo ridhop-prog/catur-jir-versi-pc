@@ -1,5 +1,5 @@
 Option Explicit
-Dim fso, sh, dir, depsFlag, pywCmd, pyCmd, exitCode
+Dim fso, sh, dir, depsFlag, pywCmd, pyCmd, exitCode, winStyle
 
 Set fso = CreateObject("Scripting.FileSystemObject")
 Set sh  = CreateObject("WScript.Shell")
@@ -41,18 +41,23 @@ If Not fso.FileExists(depsFlag) Then
     f.Close
 End If
 
+' PENTING: pyw & pythonw adalah GUI executable (sudah 0% terminal/CMD!).
+' WAJIB pakai winStyle = 1 (SW_SHOWNORMAL) agar jendela aplikasi PyWebView TAMPIL (tidak ikut tersembunyi oleh SW_HIDE!).
 If CommandExists("pyw") Then
     pywCmd = "pyw ""run_desktop.py"""
+    winStyle = 1
 ElseIf CommandExists("pythonw") Then
     pywCmd = "pythonw ""run_desktop.py"""
+    winStyle = 1
 ElseIf CommandExists("py") Then
     pywCmd = "py ""run_desktop.py"""
+    winStyle = 0
 ElseIf CommandExists("python") Then
     pywCmd = "python ""run_desktop.py"""
+    winStyle = 0
 Else
     MsgBox "Python tidak ditemukan!", vbCritical, "Grandmaster AI"
     WScript.Quit 1
 End If
 
-' Jalankan aplikasi desktop 100% tersembunyi tanpa console/terminal (windowStyle = 0)
-sh.Run pywCmd, 0, False
+sh.Run pywCmd, winStyle, False

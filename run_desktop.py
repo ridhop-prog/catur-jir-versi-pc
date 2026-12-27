@@ -143,12 +143,15 @@ def _dashboard_url(port: int):
     return f"http://127.0.0.1:{port}"
 
 
-def _http_healthy(port: int, timeout: float = 0.4) -> bool:
-    """Cek apakah server Grandmaster AI benar-benar membalas HTTP 200 di port ini."""
+_NO_PROXY_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+def _http_healthy(port: int, timeout: float = 0.25) -> bool:
+    """Cek cepat (<250ms, tanpa Windows proxy lookup) apakah server Grandmaster AI membalas HTTP 200."""
     url = _dashboard_url(port)
     try:
         req = urllib.request.Request(url, headers={"User-Agent": "GrandmasterAI-Health"})
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with _NO_PROXY_OPENER.open(req, timeout=timeout) as resp:
             if resp.status == 200:
                 body = resp.read(4096).decode("utf-8", errors="ignore")
                 return "Grandmaster AI" in body
@@ -434,36 +437,48 @@ def _ui_error(win, msg: str):
         pass
 
 
-def _boot_and_load(win):
-    """Jalankan server Flask di background sembari menampilkan progres loading lalu buka dashboard."""
-    t0 = time.monotonic()
-    time.sleep(0.08)
-    _ui_progress(win, 20, "Memeriksa server lokal…")
+def _ensure_window_visible(win):
+    """Pastikan jendela PyWebView selalu tampil di depan layar (kebal SW_HIDE)."""
+    try:
+        win.show()
+    except Exception:
+        pass
+    try:
+        win.restore()
+    except Exception:
+        pass
+    try:
+        win.on_top = True
+        time.sleep(0.05)
+        win.on_top = False
+    except Exception:
+        pass
 
-    port, already_up = _choose_port()
+
+def _boot_and_load(win, port: int, already_up: bool, t0: float):
+    """Tunggu server Flask (yang sudah mulai paralel) siap HTTP 200 sembari update progress bar, lalu buka dashboard."""
+    _ensure_window_visible(win)
+    _ui_progress(win, 28, "Menjalankan server & Dual-Stockfish…")
+
     if not already_up:
-        _ui_progress(win, 36, "Menjalankan server & Dual-Stockfish…")
-        flask_thread = threading.Thread(target=start_flask, args=(port,), daemon=True)
-        flask_thread.start()
-
         deadline = time.monotonic() + 20.0
-        pct = 40
+        pct = 38
         ready = False
         while time.monotonic() < deadline:
-            if _http_healthy(port, timeout=0.35):
+            if _http_healthy(port, timeout=0.25):
                 ready = True
                 break
             elapsed = time.monotonic() - t0
             if elapsed < 1.2:
-                pct = min(62, pct + 4)
+                pct = min(64, pct + 5)
                 _ui_progress(win, pct, "Memuat Stockfish Super-GM…")
             elif elapsed < 3.0:
-                pct = min(82, pct + 3)
+                pct = min(84, pct + 3)
                 _ui_progress(win, pct, "Menyiapkan papan & pre-thinking…")
             else:
-                pct = min(92, pct + 1)
+                pct = min(93, pct + 1)
                 _ui_progress(win, pct, "Menghubungkan ke server lokal…")
-            time.sleep(0.10)
+            time.sleep(0.08)
 
         if not ready:
             _log(f"Flask tidak merespon HTTP 200 di port {port} dalam 20 detik.")
@@ -494,15 +509,14 @@ def _boot_and_load(win):
         _log(f"win.load_url gagal: {e}")
 
 
-def _serve_via_browser(port: int, already_up: bool):
-    if not already_up:
-        flask_thread = threading.Thread(target=start_flask, args=(port,), daemon=True)
-        flask_thread.start()
-        deadline = time.monotonic() + 20.0
-        while time.monotonic() < deadline:
-            if _http_healthy(port, timeout=0.4):
-                break
-            time.sleep(0.1)
+def _serve_via_browser(port: int, start_server: bool = False):
+    if start_server:
+        threading.Thread(target=start_flask, args=(port,), daemon=True).start()
+    deadline = time.monotonic() + 20.0
+    while time.monotonic() < deadline:
+        if _http_healthy(port, timeout=0.25):
+            break
+        time.sleep(0.1)
     url = _dashboard_url(port)
     _log(f"Fallback browser: {url}")
     try:
@@ -521,14 +535,20 @@ def main():
     global _desktop_window
     _init_silent_streams()
     _log("=== Grandmaster AI starting ===")
+    t0 = time.monotonic()
+
+    # Mulai pilih port & hidupkan Flask SECARA PARALEL dengan inisialisasi jendela PyWebView
+    # sehingga loading 2x lebih cepat dan bebas macet proxy!
+    port, already_up = _choose_port()
+    if not already_up:
+        threading.Thread(target=start_flask, args=(port,), daemon=True).start()
 
     try:
         import webview
         _log("pywebview OK")
     except Exception as e:
         _log(f"pywebview import gagal: {e}\n{traceback.format_exc()}")
-        port, already_up = _choose_port()
-        _serve_via_browser(port, already_up)
+        _serve_via_browser(port, start_server=False)
         return
 
     try:
@@ -542,12 +562,11 @@ def main():
             background_color="#f8fafc",
         )
         _desktop_window = win
-        webview.start(func=_boot_and_load, args=(win,))
+        webview.start(func=_boot_and_load, args=(win, port, already_up, t0))
         _clean_shutdown()
     except Exception as e:
         _log(f"webview.start gagal: {e}\n{traceback.format_exc()}")
-        port, already_up = _choose_port()
-        _serve_via_browser(port, already_up)
+        _serve_via_browser(port, start_server=False)
 
 
 if __name__ == "__main__":
