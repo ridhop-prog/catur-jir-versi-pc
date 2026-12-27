@@ -327,12 +327,24 @@ class ChessBot:
         self.break_min = 1.0  # jeda antar game (detik)
         self.break_max = 2.5
         self.games_this_session = 0
+        # Pengaturan visual panah & kontrol Mode Manual (persist di settings.json)
+        self.show_arrows = True          # Tampilkan/sembunyikan panah di papan Chess.com
+        self.arrow_mode = "all"          # "all" (3 panah: Biru/Kuning/Merah) | "best" (1 panah Terbaik saja)
+        self.show_arrow_pct = True       # Tampilkan badge persentase (%) di panah
+        self.arrow_size = "medium"       # "small" | "medium" | "large"
+        self.prethinking_enabled = True  # Dual-Stockfish 0ms Pre-Thinking ON/OFF
+
         # Statistik W/L/D dari sudut pandang bot (persist ke stats.json).
         self.stats = {"wins": 0, "losses": 0, "draws": 0, "games": 0,
                       "win_streak": 0, "best_streak": 0}
         self._stats_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), "stats.json")
+        self._settings_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), "settings.json")
         try:
             self._load_stats()
+        except Exception:
+            pass
+        try:
+            self._load_settings()
         except Exception:
             pass
 
@@ -1014,26 +1026,124 @@ class ChessBot:
             "info"
         )
 
+    def _load_settings(self):
+        """Muat pengaturan tersimpan dari settings.json agar tetap bertahan setelah restart."""
+        import json as _json
+        if not os.path.isfile(self._settings_file):
+            return
+        with open(self._settings_file, "r", encoding="utf-8") as f:
+            data = _json.load(f)
+        if not isinstance(data, dict):
+            return
+        if data.get("game_mode") in ("online", "computer", "coach", "friend"):
+            self.game_mode = data["game_mode"]
+        if isinstance(data.get("time_control"), str) and data["time_control"].strip():
+            self.time_control = data["time_control"].strip()
+        c = str(data.get("color", "")).strip().lower()
+        if c == "auto":
+            self.flipped_board = "auto"
+        elif c == "white":
+            self.my_color = chess.WHITE
+            self.flipped_board = "no"
+            self.detected_color = "white"
+        elif c == "black":
+            self.my_color = chess.BLACK
+            self.flipped_board = "yes"
+            self.detected_color = "black"
+        if data.get("speed_mode") in self.SPEED_MODE_PRESETS:
+            preset = self.SPEED_MODE_PRESETS[data["speed_mode"]]
+            self.speed_mode = data["speed_mode"]
+            self.min_delay = preset["min_delay"]
+            self.max_delay = preset["max_delay"]
+            self.engine_depth = preset["engine_depth"]
+            self.max_think_time = preset["max_think_time"]
+        if data.get("opening_repertoire") in ("auto", "alien", "london", "fried_liver", "vienna", "stafford", "queens_gambit", "none"):
+            self.opening_repertoire = data["opening_repertoire"]
+        for bk in ("blitz_2800_mode", "auto_play", "auto_premove", "auto_resign",
+                   "auto_draw_accept", "stealth_mode", "turbochess_enabled",
+                   "show_arrows", "show_arrow_pct", "prethinking_enabled"):
+            if bk in data:
+                setattr(self, bk, bool(data[bk]))
+        if data.get("arrow_mode") in ("all", "best"):
+            self.arrow_mode = data["arrow_mode"]
+        if data.get("arrow_size") in ("small", "medium", "large"):
+            self.arrow_size = data["arrow_size"]
+        for ik, lo, hi in (("target_elo", 0, 3500), ("max_games_session", 0, 500), ("variety_margin", 0, 150)):
+            if ik in data:
+                try:
+                    setattr(self, ik, max(lo, min(hi, int(data[ik]))))
+                except Exception:
+                    pass
+        for fk, lo, hi in (("blunder_rate", 0.0, 0.2), ("break_min", 0.0, 120.0), ("break_max", 0.0, 180.0), ("resign_threshold", -1000.0, 0.0)):
+            if fk in data:
+                try:
+                    setattr(self, fk, max(lo, min(hi, float(data[fk]))))
+                except Exception:
+                    pass
+
+    def _save_settings(self):
+        """Simpan pengaturan aktif ke settings.json secara aman."""
+        try:
+            import json as _json
+            color_str = "auto" if getattr(self, "flipped_board", "auto") == "auto" else (
+                "white" if self.my_color == chess.WHITE else "black"
+            )
+            payload = {
+                "game_mode": self.game_mode,
+                "time_control": self.time_control,
+                "color": color_str,
+                "speed_mode": self.speed_mode,
+                "opening_repertoire": getattr(self, "opening_repertoire", "auto"),
+                "target_elo": int(getattr(self, "target_elo", 0)),
+                "blitz_2800_mode": bool(getattr(self, "blitz_2800_mode", True)),
+                "auto_play": bool(getattr(self, "auto_play", True)),
+                "auto_premove": bool(getattr(self, "auto_premove", False)),
+                "auto_resign": bool(getattr(self, "auto_resign", False)),
+                "auto_draw_accept": bool(getattr(self, "auto_draw_accept", False)),
+                "stealth_mode": bool(getattr(self, "stealth_mode", True)),
+                "turbochess_enabled": bool(getattr(self, "turbochess_enabled", True)),
+                "max_games_session": int(getattr(self, "max_games_session", 0)),
+                "variety_margin": int(getattr(self, "variety_margin", 30)),
+                "blunder_rate": float(getattr(self, "blunder_rate", 0.03)),
+                "break_min": float(getattr(self, "break_min", 1.0)),
+                "break_max": float(getattr(self, "break_max", 2.5)),
+                "resign_threshold": float(getattr(self, "resign_threshold", -8.0)),
+                "show_arrows": bool(getattr(self, "show_arrows", True)),
+                "arrow_mode": str(getattr(self, "arrow_mode", "all")),
+                "show_arrow_pct": bool(getattr(self, "show_arrow_pct", True)),
+                "arrow_size": str(getattr(self, "arrow_size", "medium")),
+                "prethinking_enabled": bool(getattr(self, "prethinking_enabled", True)),
+            }
+            with open(self._settings_file, "w", encoding="utf-8") as f:
+                _json.dump(payload, f, indent=2)
+        except Exception:
+            pass
+
     def set_config(self, config):
-        """Update configurations dynamically from Flask app."""
-        # Terima "my_color" (baru) maupun "color" (kirim dashboard lama) agar
-        # tombol Auto/Putih/Hitam di UI benar-benar berfungsi.
-        # - "auto"  -> flipped_board="auto" (deteksi otomatis boleh override)
-        # - "white" -> my_color=WHITE, flipped_board="no"
-        # - "black" -> my_color=BLACK, flipped_board="yes"
+        """Update configurations dynamically from Flask app (bereaksi LIVE di Mode Manual & Bot)."""
+        need_recalc = False
+        need_redraw = False
+        need_nav = False
+
+        # Terima "my_color" maupun "color" (auto | white | black)
         color_val = None
         if "my_color" in config:
             color_val = config["my_color"]
         elif "color" in config:
             color_val = config["color"]
         if color_val is not None:
+            prev_color = self.my_color
+            prev_flip = getattr(self, "flipped_board", "auto")
             c = str(color_val).strip().lower()
             if c in ("auto", "automatic"):
                 self.flipped_board = "auto"
-                # Jangan paksa my_color saat auto; biarkan auto-detect yang menentukan.
-                # Tapi pastikan detected_color lama tidak mengunci warna salah.
                 if not self.game_in_progress:
                     self.detected_color = None
+                elif self.driver:
+                    try:
+                        self._detect_my_color()
+                    except Exception:
+                        pass
             elif c in ("white", "putih", "w"):
                 self.my_color = chess.WHITE
                 self.flipped_board = "no"
@@ -1042,6 +1152,11 @@ class ChessBot:
                 self.my_color = chess.BLACK
                 self.flipped_board = "yes"
                 self.detected_color = "black"
+            if self.my_color != prev_color or self.flipped_board != prev_flip:
+                need_recalc = True
+                need_redraw = True
+                self.log(f"🎨 Warna Papan diubah → {c.upper()}", "info")
+
         if "auto_play" in config:
             self.auto_play = bool(config["auto_play"])
         if "engine_only_mode" in config:
@@ -1052,21 +1167,67 @@ class ChessBot:
             new_rep = str(config["opening_repertoire"]).strip().lower()
             if new_rep != getattr(self, "opening_repertoire", "auto"):
                 self.opening_repertoire = new_rep
+                self.active_strategy_name = ""
                 self._reset_ponder_state(clear_cache=True)
+                need_recalc = True
             else:
                 self.opening_repertoire = new_rep
             self.log(f"♟️ Repertoar Pembukaan diubah ke: {self.opening_repertoire}", "info")
         if "auto_premove" in config:
             self.auto_premove = bool(config["auto_premove"])
             self.log(f"⚡ Auto Premove (Prediksi): {'AKTIF' if self.auto_premove else 'NONAKTIF'}", "info")
-        if "flipped_board" in config:
-            self.flipped_board = config["flipped_board"]
+        if "flipped_board" in config and color_val is None:
+            if config["flipped_board"] != getattr(self, "flipped_board", "auto"):
+                self.flipped_board = config["flipped_board"]
+                need_redraw = True
         if "game_mode" in config:
-            self.game_mode = config["game_mode"]
+            new_gm = str(config["game_mode"]).strip().lower()
+            if new_gm != self.game_mode:
+                self.game_mode = new_gm
+                need_nav = True
 
-        # Proses time_control & blitz_2800_mode tanpa pernah mengubah Speed Mode pilihan pengguna!
+        # Pengaturan visual & pre-thinking (sangat penting untuk Mode Manual / Engine Tanpa Bot)
+        if "show_arrows" in config:
+            new_sa = bool(config["show_arrows"])
+            if new_sa != getattr(self, "show_arrows", True):
+                self.show_arrows = new_sa
+                need_redraw = True
+                self.log(f"🎯 Panah di papan Chess.com: {'TAMPIL' if new_sa else 'TERSEMBUNYI'}", "info")
+        if "arrow_mode" in config:
+            new_am = str(config["arrow_mode"]).strip().lower()
+            if new_am in ("all", "best") and new_am != getattr(self, "arrow_mode", "all"):
+                self.arrow_mode = new_am
+                need_redraw = True
+                self.log(f"🎯 Mode Panah: {'1 Panah Terbaik (Biru)' if new_am == 'best' else '3 Panah Lengkap (Biru/Kuning/Merah)'}", "info")
+        if "show_arrow_pct" in config:
+            new_sp = bool(config["show_arrow_pct"])
+            if new_sp != getattr(self, "show_arrow_pct", True):
+                self.show_arrow_pct = new_sp
+                need_redraw = True
+                self.log(f"📊 Label Persentase Panah: {'TAMPIL' if new_sp else 'NONAKTIF'}", "info")
+        if "arrow_size" in config:
+            new_sz = str(config["arrow_size"]).strip().lower()
+            if new_sz in ("small", "medium", "large") and new_sz != getattr(self, "arrow_size", "medium"):
+                self.arrow_size = new_sz
+                need_redraw = True
+                self.log(f"📏 Ukuran Panah: {new_sz.upper()}", "info")
+        if "prethinking_enabled" in config:
+            new_pt = bool(config["prethinking_enabled"])
+            if new_pt != getattr(self, "prethinking_enabled", True):
+                self.prethinking_enabled = new_pt
+                if not new_pt:
+                    self._reset_ponder_state(clear_cache=True)
+                elif self.game_in_progress and not self.is_my_turn:
+                    self._ponder_next_arrows_async()
+                self.log(f"⚡ Dual-Stockfish Pre-Thinking 0ms: {'AKTIF' if new_pt else 'NONAKTIF'}", "info")
+
+        # Proses speed_mode, time_control & blitz_2800_mode tanpa pernah mengubah Speed Mode pilihan pengguna!
         if "speed_mode" in config:
+            prev_sm = getattr(self, "speed_mode", "fast")
             self.apply_speed_mode_preset(config["speed_mode"])
+            if self.speed_mode != prev_sm:
+                self._reset_ponder_state(clear_cache=True)
+                need_recalc = True
         if "time_control" in config and self.game_mode != "friend":
             new_tc = str(config["time_control"])
             if new_tc != self.time_control:
@@ -1076,13 +1237,18 @@ class ChessBot:
             new_b = bool(config["blitz_2800_mode"])
             if new_b != self.blitz_2800_mode:
                 self.blitz_2800_mode = new_b
+                need_recalc = True
                 self.log(f"⚡ 2800 BLITZ MODE: {'AKTIF' if self.blitz_2800_mode else 'NONAKTIF'}", "info")
         if "min_delay" in config:
             self.min_delay = float(config["min_delay"])
         if "max_delay" in config:
             self.max_delay = float(config["max_delay"])
         if "engine_depth" in config:
-            self.engine_depth = int(config["engine_depth"])
+            new_d = int(config["engine_depth"])
+            if new_d != self.engine_depth:
+                self.engine_depth = new_d
+                self._reset_ponder_state(clear_cache=True)
+                need_recalc = True
         if "target_elo" in config:
             try:
                 self.target_elo = int(config["target_elo"])
@@ -1128,13 +1294,47 @@ class ChessBot:
                 self.resign_threshold = float(config["resign_threshold"])
             except (ValueError, TypeError):
                 pass
-            
+
+        # Simpan pengaturan ke settings.json agar permanen antar restart
+        self._save_settings()
+
+        # Reaksi LIVE saat game berjalan: hitung ulang atau gambar ulang panah seketika!
+        if need_recalc and self.game_in_progress:
+            self.suggested_move = None
+            self.move_arrows = []
+            self._move_arrows_fen = None
+            self._last_paths_fen = None
+            self._last_paths = []
+            self._reset_ponder_state(clear_cache=False)
+            self._clear_browser_arrows()
+        elif need_redraw and self.driver:
+            try:
+                if getattr(self, "show_arrows", True) and self.move_arrows:
+                    self._draw_browser_arrows(self.move_arrows)
+                else:
+                    self._clear_browser_arrows()
+            except Exception:
+                pass
+
+        # Jika ganti Mode Pertandingan saat browser terbuka (dan BUKAN di tengah pertandingan /game/),
+        # langsung arahkan Chrome ke halaman mode baru (Online / Bot / Coach / Teman)!
+        if need_nav and self.driver and self.is_running and not self.game_in_progress:
+            target_u = GAME_MODE_URLS.get(self.game_mode, "https://www.chess.com/play/online")
+            def _bg_nav():
+                try:
+                    cur = (self.driver.current_url or "").lower()
+                    if "/game/" not in cur and cur.split("?")[0].rstrip("/") != target_u.rstrip("/").lower():
+                        self.log(f"🧭 Berpindah ke halaman {GAME_MODE_LABELS.get(self.game_mode, self.game_mode)}...", "info")
+                        self.driver.get(target_u)
+                except Exception:
+                    pass
+            threading.Thread(target=_bg_nav, daemon=True).start()
+
         _color_str = getattr(self, "flipped_board", "auto")
         if _color_str != "auto":
             _color_str = "white" if self.my_color == chess.WHITE else "black"
-        self.log(f"Configuration updated: Mode={GAME_MODE_LABELS.get(self.game_mode, self.game_mode)}, TimeControl={self.time_control}, Color={_color_str}, Auto={self.auto_play}, Target ELO={self.target_elo}, Delay={self.min_delay}-{self.max_delay}s, Depth={self.engine_depth}, SpeedMode={self.speed_mode}, 2800Mode={self.blitz_2800_mode}", "info")
-        if self.game_in_progress or self.driver:
-            self._emit_board_update()
+        self.log(f"Configuration updated: Mode={GAME_MODE_LABELS.get(self.game_mode, self.game_mode)}, Color={_color_str}, SpeedMode={self.speed_mode} (D{self.engine_depth}), Rep={self.opening_repertoire}, Arrows={'ON' if self.show_arrows else 'OFF'}/{self.arrow_mode}/{self.arrow_size}, PreThink={'ON' if self.prethinking_enabled else 'OFF'}", "info")
+        self._emit_board_update()
 
     def start(self):
         """Launch the automation bot in a background thread."""
@@ -2954,6 +3154,17 @@ class ChessBot:
                 "auto_draw_accept": getattr(self, "auto_draw_accept", False),
                 "stealth_mode": getattr(self, "stealth_mode", True),
                 "turbochess_enabled": getattr(self, "turbochess_enabled", True),
+                "show_arrows": getattr(self, "show_arrows", True),
+                "arrow_mode": getattr(self, "arrow_mode", "all"),
+                "show_arrow_pct": getattr(self, "show_arrow_pct", True),
+                "arrow_size": getattr(self, "arrow_size", "medium"),
+                "prethinking_enabled": getattr(self, "prethinking_enabled", True),
+                "time_control": getattr(self, "time_control", "5"),
+                "variety_margin": getattr(self, "variety_margin", 30),
+                "blunder_rate": getattr(self, "blunder_rate", 0.03),
+                "break_min": getattr(self, "break_min", 1.0),
+                "break_max": getattr(self, "break_max", 2.5),
+                "resign_threshold": getattr(self, "resign_threshold", -8.0),
                 "max_games_session": getattr(self, "max_games_session", 0),
                 "games_this_session": getattr(self, "games_this_session", 0),
                 "detected_color": self.detected_color,
@@ -4586,7 +4797,11 @@ class ChessBot:
         langsung menyimulasikan langkah terbaik kita, memprediksi Top 6 balasan lawan, dan mengisi
         cache 3 panah untuk giliran berikutnya — sehingga bahkan jika lawan premove, panah siap 0 ms!
         """
-        if not self.game_in_progress or not self.is_my_turn or not my_best_uci or self.board.is_game_over():
+        if (not getattr(self, "prethinking_enabled", True)
+                or not self.game_in_progress
+                or not self.is_my_turn
+                or not my_best_uci
+                or self.board.is_game_over()):
             return
         snap_key = self._ponder_key(self.board)
         spec_key = f"{snap_key}:{my_best_uci}"
@@ -4697,7 +4912,8 @@ class ChessBot:
           populer manusia) -> dalam 0.07 detik seluruh 8 cabang sudah siap di cache 0ms!
         - Fase 2 (progresif): memperdalam tiap cabang 1..8 ke depth 18-22 sambil lawan berpikir!
         """
-        if (not self.game_in_progress
+        if (not getattr(self, "prethinking_enabled", True)
+                or not self.game_in_progress
                 or self.is_my_turn
                 or self.board.is_game_over()):
             return
@@ -4773,8 +4989,16 @@ class ChessBot:
                         if len(extra_human) >= 2:
                             break
 
-                # FASE 2: Perdalam cabang #1..#8 + tangkapan manusia ke depth Super-GM selama lawan masih berpikir!
-                is_gm = (getattr(self, "speed_mode", "") == "gm_byone")
+                # FASE 2: Perdalam cabang #1..#8 + tangkapan manusia sesuai Speed Mode selama lawan berpikir!
+                sm_now = getattr(self, "speed_mode", "fast")
+                _ponder_profiles = {
+                    "gm_byone": (0.28, 21, 0.14, 18),
+                    "human":    (0.22, 19, 0.11, 17),
+                    "fast":     (0.16, 18, 0.09, 15),
+                    "turbo":    (0.11, 16, 0.06, 14),
+                    "instant":  (0.07, 14, 0.04, 12),
+                }
+                _pt1, _pd1, _pt2, _pd2 = _ponder_profiles.get(sm_now, (0.16, 18, 0.09, 15))
                 refine_list = [b[0] for b in opp_branches] + extra_human
                 for rank_i, m_opp in enumerate(refine_list):
                     if not self.is_running or getattr(self, "_ponder_gen", 0) != my_gen or self._ponder_key(self.board) != snap_key:
@@ -4783,13 +5007,7 @@ class ChessBot:
                     child.push(m_opp)
                     if child.is_game_over():
                         continue
-                    # Cabang #1-#3 dapat budget lebih dalam, #4-#10 cepat tapi tajam
-                    if rank_i < 3:
-                        _pt = 0.28 if is_gm else 0.16
-                        _pd = 21 if is_gm else 18
-                    else:
-                        _pt = 0.14 if is_gm else 0.09
-                        _pd = 18 if is_gm else 15
+                    _pt, _pd = (_pt1, _pd1) if rank_i < 3 else (_pt2, _pd2)
                     best_u, arrs = self._compute_arrows_for_board(
                         child,
                         time_budget=_pt,
@@ -4804,8 +5022,13 @@ class ChessBot:
         threading.Thread(target=_worker, daemon=True).start()
 
     def _ensure_browser_arrows_visible(self):
-        """Pastikan SVG 3 panah masih menempel di papan Chess.com (anti hilang saat redraw)."""
-        if not self.driver or not self.move_arrows:
+        """Pastikan SVG panah masih menempel di papan Chess.com (menghormati toggle show_arrows)."""
+        if not self.driver:
+            return
+        if not getattr(self, "show_arrows", True):
+            self._clear_browser_arrows()
+            return
+        if not self.move_arrows:
             return
         try:
             exists = self.driver.execute_script("return !!document.getElementById('gmai-move-arrows');")
@@ -4815,38 +5038,55 @@ class ChessBot:
             pass
 
     def _draw_browser_arrows(self, arrows):
-        """Gambar 3 panah SVG overlay (merah, kuning, biru) langsung di papan Chess.com."""
-        if not self.driver or not arrows:
+        """Gambar panah SVG overlay langsung di papan Chess.com sesuai pengaturan visual user."""
+        if not self.driver:
+            return
+        if not getattr(self, "show_arrows", True):
+            self._clear_browser_arrows()
+            return
+        if not arrows:
             return
         try:
+            # Filter jumlah panah: 'best' = hanya panah Terbaik (biru/cyan), 'all' = semua 3 panah
+            arrow_mode = str(getattr(self, "arrow_mode", "all") or "all").lower()
+            draw_list = [a for a in arrows if a.get("type") == "best" or a.get("color") in ("blue", "cyan")] if arrow_mode == "best" else list(arrows)
+            if not draw_list:
+                draw_list = list(arrows[-1:])
+
             board_el = self._get_board_element()
             if not board_el:
                 return
             is_flipped = self._is_board_flipped()
+            manual_flip = (getattr(self, "flipped_board", "auto") != "auto")
+            show_pct = bool(getattr(self, "show_arrow_pct", True))
+            size_map = {"small": 0.78, "medium": 1.0, "large": 1.28}
+            size_scale = size_map.get(str(getattr(self, "arrow_size", "medium") or "medium").lower(), 1.0)
             script = r"""
-            (function(boardEl, arrows, flipped) {
+            (function(boardEl, arrows, flipped, manualFlip, showPct, scale) {
                 var old = document.getElementById('gmai-move-arrows');
                 if (old) old.remove();
                 if (!boardEl || !arrows || !arrows.length) return;
 
-                // Verifikasi orientasi papan LIVE langsung dari DOM agar panah TIDAK PERNAH terbalik!
-                if (boardEl.classList && boardEl.classList.contains('flipped')) {
-                    flipped = true;
-                } else if (boardEl.closest && boardEl.closest('.flipped')) {
-                    flipped = true;
-                } else {
-                    var cTexts = boardEl.querySelectorAll('svg.coordinates text, .coordinates text');
-                    if (cTexts && cTexts.length) {
-                        var topR = null, minY = 999999;
-                        for (var ci = 0; ci < cTexts.length; ci++) {
-                            var ct = (cTexts[ci].textContent || '').trim();
-                            if (/^[1-8]$/.test(ct)) {
-                                var cr = cTexts[ci].getBoundingClientRect();
-                                if (cr.height > 0 && cr.top < minY) { minY = cr.top; topR = ct; }
+                // Verifikasi orientasi papan LIVE dari DOM hanya saat Warna Papan = Auto
+                if (!manualFlip) {
+                    if (boardEl.classList && boardEl.classList.contains('flipped')) {
+                        flipped = true;
+                    } else if (boardEl.closest && boardEl.closest('.flipped')) {
+                        flipped = true;
+                    } else {
+                        var cTexts = boardEl.querySelectorAll('svg.coordinates text, .coordinates text');
+                        if (cTexts && cTexts.length) {
+                            var topR = null, minY = 999999;
+                            for (var ci = 0; ci < cTexts.length; ci++) {
+                                var ct = (cTexts[ci].textContent || '').trim();
+                                if (/^[1-8]$/.test(ct)) {
+                                    var cr = cTexts[ci].getBoundingClientRect();
+                                    if (cr.height > 0 && cr.top < minY) { minY = cr.top; topR = ct; }
+                                }
                             }
+                            if (topR === '1') flipped = true;
+                            else if (topR === '8') flipped = false;
                         }
-                        if (topR === '1') flipped = true;
-                        else if (topR === '8') flipped = false;
                     }
                 }
 
@@ -4867,11 +5107,12 @@ class ChessBot:
                 svg.style.pointerEvents = 'none';
                 svg.style.zIndex = '9999';
 
+                var sMul = Number(scale) || 1.0;
                 var palette = {
-                    red:    { stroke: '#ef4444', fill: '#ef4444', text: '#fecaca', opacity: 0.72, width: 5.0 },
-                    yellow: { stroke: '#facc15', fill: '#facc15', text: '#fef08a', opacity: 0.78, width: 5.0 },
-                    blue:   { stroke: '#3b82f6', fill: '#3b82f6', text: '#bfdbfe', opacity: 0.90, width: 6.5 },
-                    cyan:   { stroke: '#06b6d4', fill: '#06b6d4', text: '#cffafe', opacity: 0.94, width: 7.5 }
+                    red:    { stroke: '#ef4444', fill: '#ef4444', text: '#fecaca', opacity: 0.72, width: 5.0 * sMul },
+                    yellow: { stroke: '#facc15', fill: '#facc15', text: '#fef08a', opacity: 0.78, width: 5.0 * sMul },
+                    blue:   { stroke: '#3b82f6', fill: '#3b82f6', text: '#bfdbfe', opacity: 0.90, width: 6.5 * sMul },
+                    cyan:   { stroke: '#06b6d4', fill: '#06b6d4', text: '#cffafe', opacity: 0.94, width: 7.5 * sMul }
                 };
 
                 var defs = document.createElementNS(ns, 'defs');
@@ -4930,13 +5171,13 @@ class ChessBot:
                     }
                     svg.appendChild(line);
 
-                    // Badge persentase ringkas (tidak menutupi bidak di papan)
-                    if (typeof a.pct === 'number') {
+                    // Badge persentase ringkas (bisa dimatikan lewat pengaturan show_arrow_pct)
+                    if (showPct && typeof a.pct === 'number') {
                         var lx = x1 + (x2 - x1) * 0.58;
                         var ly = y1 + (y2 - y1) * 0.58;
                         var labelText = a.brilliant ? ('!! ' + a.pct + '%') : (a.pct + '%');
-                        var bw = a.brilliant ? 46 : 34;
-                        var bh = 16;
+                        var bw = (a.brilliant ? 46 : 34) * Math.max(0.88, Math.min(1.15, sMul));
+                        var bh = 16 * Math.max(0.88, Math.min(1.15, sMul));
 
                         var rect = document.createElementNS(ns, 'rect');
                         rect.setAttribute('x', lx - bw / 2);
@@ -4955,7 +5196,7 @@ class ChessBot:
                         txt.setAttribute('y', ly + 3.6);
                         txt.setAttribute('text-anchor', 'middle');
                         txt.setAttribute('fill', p.text);
-                        txt.setAttribute('font-size', '10.5');
+                        txt.setAttribute('font-size', (10.5 * Math.max(0.88, Math.min(1.12, sMul))).toFixed(1));
                         txt.setAttribute('font-weight', '700');
                         txt.setAttribute('font-family', 'system-ui, -apple-system, sans-serif');
                         txt.textContent = labelText;
@@ -4964,9 +5205,9 @@ class ChessBot:
                 });
 
                 boardEl.appendChild(svg);
-            })(arguments[0], arguments[1], arguments[2]);
+            })(arguments[0], arguments[1], arguments[2], arguments[3], arguments[4], arguments[5]);
             """
-            self.driver.execute_script(script, board_el, arrows, is_flipped)
+            self.driver.execute_script(script, board_el, draw_list, is_flipped, manual_flip, show_pct, size_scale)
         except Exception:
             pass
 
@@ -6092,11 +6333,11 @@ class ChessBot:
             except Exception:
                 cur_u = ""
             if getattr(self, "engine_only_mode", False):
-                # Mode Engine Saja: buka Chess.com hanya jika belum di chess.com, TANPA klik otomatis apa pun!
-                if "chess.com" not in cur_u:
+                # Mode Engine Saja (Manual): buka halaman mode terpilih jika tidak sedang di tengah /game/, TANPA klik otomatis!
+                if "/game/" not in cur_u and cur_u != target_url.rstrip("/").lower():
                     self.log(f"🧠 Mode Engine Saja — membuka Chess.com ({mode_label})...", "info")
                     self.driver.get(target_url)
-                self.log("🧠 Mode Engine Saja AKTIF! Mainkan sendiri secara manual — 3 panah rekomendasi akan muncul otomatis tanpa gerak bot.", "success")
+                self.log("🧠 Mode Engine Saja AKTIF! Mainkan sendiri secara manual — panah rekomendasi akan muncul otomatis tanpa gerak bot.", "success")
             else:
                 if cur_u != target_url.rstrip("/").lower():
                     self.log(f"Opening Chess.com — Mode: {mode_label}...", "info")
@@ -6751,10 +6992,19 @@ class ChessBot:
                             self.log("⚡ [0ms Prediksi] " + " | ".join(reversed(_parts)), "move")
                             self._emit_board_update()
                         elif getattr(self, "engine_only_mode", False):
-                            # Mode Engine Saja (cache miss): single-shot Stockfish super cepat + langsung spekulasi!
-                            _skip_eng_book = (self.speed_mode == "gm_byone" and getattr(self, "opening_repertoire", "auto") == "auto")
-                            book_m = None if _skip_eng_book else self._get_opening_book_move()
-                            if book_m:
+                            # Mode Engine Saja (cache miss): patuhi 100% pengaturan Speed Mode, Opening Repertoire & 2800 Blitz!
+                            mate_mv = self._quick_tactics_check() if getattr(self, "blitz_2800_mode", True) else None
+                            _skip_eng_book = (
+                                (self.speed_mode == "gm_byone" and getattr(self, "opening_repertoire", "auto") == "auto")
+                                or getattr(self, "opening_repertoire", "auto") == "none"
+                            )
+                            book_m = None if (mate_mv or _skip_eng_book) else self._get_opening_book_move()
+                            if mate_mv:
+                                self.suggested_move = mate_mv
+                                self.compute_move_arrows(self.suggested_move)
+                                self._draw_browser_arrows(self.move_arrows)
+                                self._emit_board_update()
+                            elif book_m:
                                 self.suggested_move = book_m.uci()
                                 self.compute_move_arrows(self.suggested_move)
                                 self._draw_browser_arrows(self.move_arrows)
@@ -6762,14 +7012,14 @@ class ChessBot:
                                 self._speculate_before_we_move_async(self.suggested_move, _alt_u)
                                 self._emit_board_update()
                             else:
-                                if self.speed_mode == "gm_byone":
-                                    _eng_t, _eng_d = 0.50, 22
-                                elif self.speed_mode == "instant":
-                                    _eng_t, _eng_d = 0.10, 14
-                                elif self.speed_mode == "turbo":
-                                    _eng_t, _eng_d = 0.16, 16
-                                else:
-                                    _eng_t, _eng_d = 0.25, max(16, int(getattr(self, "engine_depth", 18)))
+                                _eng_profiles = {
+                                    "gm_byone": (0.65, 24),
+                                    "human":    (0.40, 20),
+                                    "fast":     (0.24, 18),
+                                    "turbo":    (0.15, 16),
+                                    "instant":  (0.08, 14),
+                                }
+                                _eng_t, _eng_d = _eng_profiles.get(self.speed_mode, (0.24, max(14, int(getattr(self, "engine_depth", 18)))))
                                 best_u, arrs = self._compute_arrows_for_board(self.board, time_budget=_eng_t, depth_cap=_eng_d)
                                 if best_u and arrs:
                                     self.suggested_move = best_u

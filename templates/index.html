@@ -1359,14 +1359,14 @@ html[data-theme="dark"] .toast { background: #f3f5f4; color: #111827; }
                                 <div class="cfg-group">
                                     <label class="cfg-label" for="cfg-speed-mode">Speed Mode / Kekuatan Analisis</label>
                                     <select id="cfg-speed-mode" class="cfg-input">
-                                        <option value="gm_byone">GM ByOne — Accuracy 99.9% (Depth 28 · Max Power)</option>
-                                        <option value="human">Human — Super-GM (Delay 0.8–2.5s · Depth 22)</option>
-                                        <option value="fast" selected>Fast — Blitz Super-GM (Delay 0.08–0.30s · Depth 20)</option>
-                                        <option value="turbo">Turbo — Cepat Tajam (Delay 0.01–0.06s · Depth 18)</option>
-                                        <option value="instant">Instant — Tanpa Delay (0s · Depth 16)</option>
+                                        <option value="gm_byone">GM ByOne — Akurasi 99.9% (Depth 24 · Max Power)</option>
+                                        <option value="human">Human — Analisis Dalam (Depth 20 · Seimbang)</option>
+                                        <option value="fast" selected>Fast — Blitz Super-GM (Depth 18 · Cepat Tajam)</option>
+                                        <option value="turbo">Turbo — Cepat Kilat (Depth 16 · Blitz/Bullet)</option>
+                                        <option value="instant">Instant — Ultra Cepat (Depth 14 · 1 Menit)</option>
                                     </select>
                                     <div id="speed-mode-hint" style="font-size:0.68rem;color:var(--text-3);margin-top:5px;line-height:1.4;">
-                                        Bebas dipakai di semua menit (1, 3, 5, 10 mnt, dll.) — tidak diubah otomatis oleh waktu permainan.
+                                        Bebas dipakai di semua menit (1, 3, 5, 10 mnt, dll.) — langsung berlaku ke analisis &amp; panah.
                                     </div>
                                 </div>
                                 <div class="cfg-group">
@@ -1383,13 +1383,42 @@ html[data-theme="dark"] .toast { background: #f3f5f4; color: #111827; }
                                     </select>
                                     <div id="active-strategy-label" style="font-size:0.7rem;color:var(--accent);font-weight:600;margin-top:5px;"></div>
                                 </div>
+
+                                <div class="cfg-group">
+                                    <label class="cfg-label">Mode Panah Rekomendasi</label>
+                                    <div class="cfg-color-toggle" style="grid-template-columns:1fr 1fr;">
+                                        <button type="button" class="color-btn arrow-mode-btn active" data-arrow-mode="all">3 Panah Lengkap</button>
+                                        <button type="button" class="color-btn arrow-mode-btn" data-arrow-mode="best">1 Panah Terbaik</button>
+                                    </div>
+                                </div>
+                                <div class="cfg-group">
+                                    <label class="cfg-label">Ukuran Panah di Papan</label>
+                                    <div class="cfg-color-toggle">
+                                        <button type="button" class="color-btn arrow-size-btn" data-arrow-size="small">Kecil</button>
+                                        <button type="button" class="color-btn arrow-size-btn active" data-arrow-size="medium">Sedang</button>
+                                        <button type="button" class="color-btn arrow-size-btn" data-arrow-size="large">Besar</button>
+                                    </div>
+                                </div>
+
                                 <div class="cfg-group bot-only">
                                     <label class="cfg-label" for="cfg-target-elo">Target ELO (0 = nonaktif)</label>
                                     <input type="number" id="cfg-target-elo" class="cfg-input" value="0" min="0" max="3000">
                                 </div>
 
                                 <div class="toggle-wrap">
-                                    <span class="cfg-label" style="margin:0;">2800 Blitz Mode</span>
+                                    <span class="cfg-label" style="margin:0;">Tampilkan Panah di Chess.com</span>
+                                    <label class="toggle-switch"><input type="checkbox" id="cfg-show-arrows" checked><span class="toggle-slider"></span></label>
+                                </div>
+                                <div class="toggle-wrap">
+                                    <span class="cfg-label" style="margin:0;">Tampilkan Persentase (%) di Panah</span>
+                                    <label class="toggle-switch"><input type="checkbox" id="cfg-show-arrow-pct" checked><span class="toggle-slider"></span></label>
+                                </div>
+                                <div class="toggle-wrap">
+                                    <span class="cfg-label" style="margin:0;">Pre-Thinking 0ms (Dual Stockfish)</span>
+                                    <label class="toggle-switch"><input type="checkbox" id="cfg-prethinking" checked><span class="toggle-slider"></span></label>
+                                </div>
+                                <div class="toggle-wrap">
+                                    <span class="cfg-label" style="margin:0;">2800 Blitz Mode (Taktik Instan)</span>
                                     <label class="toggle-switch"><input type="checkbox" id="cfg-blitz-2800" checked><span class="toggle-slider"></span></label>
                                 </div>
                                 <div class="toggle-wrap bot-only">
@@ -1620,6 +1649,8 @@ html[data-theme="dark"] .toast { background: #f3f5f4; color: #111827; }
 
     const socket = io({ transports: ['websocket', 'polling'], auth: { token: apiToken } });
     let botState = { is_running: false, game_in_progress: false, is_paused: false, is_busy: false, engine_only_mode: false };
+    let visualPrefs = { show_arrows: true, arrow_mode: 'all', show_arrow_pct: true, arrow_size: 'medium' };
+    let lastBoardSnapshot = { fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1', flipped: false, hl: null, arrows: [] };
     let selectedWorkspace = null; // null | 'bot' | 'engine'
     let chessboardEl = document.getElementById('chessboard');
     const MAX_LOGS = 400;
@@ -1703,12 +1734,17 @@ html[data-theme="dark"] .toast { background: #f3f5f4; color: #111827; }
     }
 
     function buildArrowsSvg(arrows, flipped) {
-        if (!arrows || !arrows.length) return '';
+        if (!visualPrefs.show_arrows || !arrows || !arrows.length) return '';
+        var drawArr = (visualPrefs.arrow_mode === 'best')
+            ? arrows.filter(function(a) { return a && (a.type === 'best' || a.color === 'blue' || a.color === 'cyan'); })
+            : arrows;
+        if (!drawArr.length) drawArr = arrows.slice(-1);
+        var sMul = visualPrefs.arrow_size === 'small' ? 0.78 : (visualPrefs.arrow_size === 'large' ? 1.28 : 1.0);
         var palette = {
-            red:    { stroke: '#ef4444', fill: '#ef4444', text: '#fecaca', opacity: 0.74, width: 5.0 },
-            yellow: { stroke: '#eab308', fill: '#eab308', text: '#fef08a', opacity: 0.80, width: 5.0 },
-            blue:   { stroke: '#2563eb', fill: '#2563eb', text: '#dbeafe', opacity: 0.90, width: 6.5 },
-            cyan:   { stroke: '#06b6d4', fill: '#06b6d4', text: '#cffafe', opacity: 0.94, width: 7.5 }
+            red:    { stroke: '#ef4444', fill: '#ef4444', text: '#fecaca', opacity: 0.74, width: 5.0 * sMul },
+            yellow: { stroke: '#eab308', fill: '#eab308', text: '#fef08a', opacity: 0.80, width: 5.0 * sMul },
+            blue:   { stroke: '#2563eb', fill: '#2563eb', text: '#dbeafe', opacity: 0.90, width: 6.5 * sMul },
+            cyan:   { stroke: '#06b6d4', fill: '#06b6d4', text: '#cffafe', opacity: 0.94, width: 7.5 * sMul }
         };
         function sqCenter(sq) {
             var file = sq.charCodeAt(0) - 97;
@@ -1724,7 +1760,7 @@ html[data-theme="dark"] .toast { background: #f3f5f4; color: #111827; }
         });
         defs += '</defs>';
         var lines = '', badges = '';
-        arrows.forEach(function(a) {
+        drawArr.forEach(function(a) {
             if (!a || !a.from || !a.to) return;
             var colorKey = palette[a.color] ? a.color : 'blue';
             var p = palette[colorKey];
@@ -1735,9 +1771,9 @@ html[data-theme="dark"] .toast { background: #f3f5f4; color: #111827; }
             var x1 = s.x + (dx / len) * 22, y1 = s.y + (dy / len) * 22;
             var x2 = e.x - (dx / len) * 26, y2 = e.y - (dy / len) * 26;
             lines += '<line x1="' + x1.toFixed(1) + '" y1="' + y1.toFixed(1) + '" x2="' + x2.toFixed(1) + '" y2="' + y2.toFixed(1) + '" ' +
-                'stroke="' + p.stroke + '" stroke-width="' + p.width + '" stroke-linecap="round" stroke-opacity="' + p.opacity + '" ' +
+                'stroke="' + p.stroke + '" stroke-width="' + p.width.toFixed(2) + '" stroke-linecap="round" stroke-opacity="' + p.opacity + '" ' +
                 'marker-end="url(#dash-ah-' + colorKey + ')"></line>';
-            if (typeof a.pct === 'number') {
+            if (visualPrefs.show_arrow_pct && typeof a.pct === 'number') {
                 var lx = x1 + (x2 - x1) * 0.58, ly = y1 + (y2 - y1) * 0.58;
                 var labelTxt = a.brilliant ? ('!! ' + a.pct + '%') : (a.pct + '%');
                 var bw = a.brilliant ? 46 : 34, bh = 16;
@@ -1809,6 +1845,7 @@ html[data-theme="dark"] .toast { background: #f3f5f4; color: #111827; }
         }
         html += buildArrowsSvg(arrows || [], !!flipped);
         chessboardEl.innerHTML = html;
+        lastBoardSnapshot = { fen: fen, flipped: !!flipped, hl: hl, arrows: arrows || [] };
         updateArrowLegend(arrows || []);
     }
 
@@ -2081,7 +2118,7 @@ html[data-theme="dark"] .toast { background: #f3f5f4; color: #111827; }
             if (c === 'no') c = 'white';
             if (c === 'yes') c = 'black';
             if (c === 'white' || c === 'black' || c === 'auto') {
-                document.querySelectorAll('.color-btn').forEach(function(x) {
+                document.querySelectorAll('.color-btn[data-color]').forEach(function(x) {
                     x.classList.toggle('active', x.dataset.color === c);
                 });
             }
@@ -2159,6 +2196,59 @@ html[data-theme="dark"] .toast { background: #f3f5f4; color: #111827; }
         if (data.turbochess_enabled !== undefined) {
             var tc = document.getElementById('cfg-turbochess');
             if (tc && document.activeElement !== tc) tc.checked = !!data.turbochess_enabled;
+        }
+        if (data.time_control !== undefined) {
+            var tci = document.getElementById('cfg-time-control');
+            if (tci && document.activeElement !== tci) tci.value = data.time_control;
+        }
+        if (data.show_arrows !== undefined) {
+            visualPrefs.show_arrows = !!data.show_arrows;
+            var sa = document.getElementById('cfg-show-arrows');
+            if (sa && document.activeElement !== sa) sa.checked = visualPrefs.show_arrows;
+        }
+        if (data.show_arrow_pct !== undefined) {
+            visualPrefs.show_arrow_pct = !!data.show_arrow_pct;
+            var sap = document.getElementById('cfg-show-arrow-pct');
+            if (sap && document.activeElement !== sap) sap.checked = visualPrefs.show_arrow_pct;
+        }
+        if (data.prethinking_enabled !== undefined) {
+            var pte = document.getElementById('cfg-prethinking');
+            if (pte && document.activeElement !== pte) pte.checked = !!data.prethinking_enabled;
+        }
+        if (data.arrow_mode) {
+            visualPrefs.arrow_mode = data.arrow_mode;
+            document.querySelectorAll('.arrow-mode-btn').forEach(function(x) {
+                x.classList.toggle('active', x.dataset.arrowMode === data.arrow_mode);
+            });
+        }
+        if (data.arrow_size) {
+            visualPrefs.arrow_size = data.arrow_size;
+            document.querySelectorAll('.arrow-size-btn').forEach(function(x) {
+                x.classList.toggle('active', x.dataset.arrowSize === data.arrow_size);
+            });
+        }
+        if (data.show_arrows !== undefined || data.show_arrow_pct !== undefined || data.arrow_mode || data.arrow_size) {
+            renderBoard(lastBoardSnapshot.fen, lastBoardSnapshot.flipped, lastBoardSnapshot.hl, lastBoardSnapshot.arrows);
+        }
+        if (data.variety_margin !== undefined) {
+            var vm = document.getElementById('cfg-var-margin');
+            if (vm && document.activeElement !== vm) vm.value = data.variety_margin;
+        }
+        if (data.blunder_rate !== undefined) {
+            var br = document.getElementById('cfg-blunder-rate');
+            if (br && document.activeElement !== br) br.value = data.blunder_rate;
+        }
+        if (data.break_min !== undefined) {
+            var bmin = document.getElementById('cfg-break-min');
+            if (bmin && document.activeElement !== bmin) bmin.value = data.break_min;
+        }
+        if (data.break_max !== undefined) {
+            var bmax = document.getElementById('cfg-break-max');
+            if (bmax && document.activeElement !== bmax) bmax.value = data.break_max;
+        }
+        if (data.resign_threshold !== undefined) {
+            var rt = document.getElementById('cfg-resign-thresh');
+            if (rt && document.activeElement !== rt) rt.value = data.resign_threshold;
         }
         if (data.max_games_session !== undefined) {
             var mg = document.getElementById('cfg-max-games');
@@ -2309,9 +2399,22 @@ html[data-theme="dark"] .toast { background: #f3f5f4; color: #111827; }
             return;
         }
         var activeMode = document.querySelector('.mode-btn.active') ? document.querySelector('.mode-btn.active').dataset.mode : 'online';
+        var activeColorBtn = document.querySelector('.color-btn[data-color].active');
+        var colorVal = activeColorBtn ? activeColorBtn.dataset.color : 'auto';
         var payload = {
             game_mode: activeMode,
+            color: colorVal,
+            my_color: colorVal,
+            flipped_board: colorVal === 'auto' ? 'auto' : (colorVal === 'white' ? 'no' : 'yes'),
             speed_mode: document.getElementById('cfg-speed-mode').value || 'fast',
+            opening_repertoire: document.getElementById('cfg-opening-rep').value || 'auto',
+            blitz_2800_mode: document.getElementById('cfg-blitz-2800').checked,
+            turbochess_enabled: document.getElementById('cfg-turbochess').checked,
+            show_arrows: document.getElementById('cfg-show-arrows').checked,
+            arrow_mode: visualPrefs.arrow_mode || 'all',
+            show_arrow_pct: document.getElementById('cfg-show-arrow-pct').checked,
+            arrow_size: visualPrefs.arrow_size || 'medium',
+            prethinking_enabled: document.getElementById('cfg-prethinking').checked,
             target_elo: parseInt(document.getElementById('cfg-target-elo').value, 10) || 0,
             engine_only_mode: !!engineOnly,
             auto_play: !engineOnly
@@ -2415,16 +2518,22 @@ html[data-theme="dark"] .toast { background: #f3f5f4; color: #111827; }
 
     var btnSave = document.getElementById('btn-save-settings');
     if (btnSave) btnSave.addEventListener('click', function() {
-        var activeColor = document.querySelector('.color-btn.active');
+        var activeColor = document.querySelector('.color-btn[data-color].active');
         var colorVal = activeColor ? activeColor.dataset.color : 'auto';
         var curMode = document.querySelector('.mode-btn.active') ? document.querySelector('.mode-btn.active').dataset.mode : 'online';
         var isEng = (selectedWorkspace === 'engine');
         var payload = {
+            game_mode: curMode,
             color: colorVal,
             my_color: colorVal,
             flipped_board: colorVal === 'auto' ? 'auto' : (colorVal === 'white' ? 'no' : 'yes'),
             speed_mode: document.getElementById('cfg-speed-mode').value,
             opening_repertoire: document.getElementById('cfg-opening-rep').value || 'auto',
+            show_arrows: document.getElementById('cfg-show-arrows').checked,
+            arrow_mode: visualPrefs.arrow_mode || 'all',
+            show_arrow_pct: document.getElementById('cfg-show-arrow-pct').checked,
+            arrow_size: visualPrefs.arrow_size || 'medium',
+            prethinking_enabled: document.getElementById('cfg-prethinking').checked,
             target_elo: parseInt(document.getElementById('cfg-target-elo').value, 10) || 0,
             blitz_2800_mode: document.getElementById('cfg-blitz-2800').checked,
             engine_only_mode: isEng,
@@ -2443,15 +2552,56 @@ html[data-theme="dark"] .toast { background: #f3f5f4; color: #111827; }
         };
         if (curMode !== 'friend') payload.time_control = document.getElementById('cfg-time-control').value || '5';
         socket.emit('update_settings', payload, function(rsp) {
-            showToast(rsp && rsp.success ? '✓ Pengaturan tersimpan' : '✗ Gagal menyimpan');
+            showToast(rsp && rsp.success ? '✓ Pengaturan tersimpan permanen' : '✗ Gagal menyimpan');
         });
     });
 
-    [['cfg-auto-play', 'auto_play'], ['cfg-auto-premove', 'auto_premove'], ['cfg-auto-resign', 'auto_resign'], ['cfg-auto-draw', 'auto_draw_accept'], ['cfg-blitz-2800', 'blitz_2800_mode'], ['cfg-stealth', 'stealth_mode'], ['cfg-turbochess', 'turbochess_enabled']].forEach(function(pair) {
-        var el = document.getElementById(pair[0]);
+    function redrawDashboardPreview() {
+        renderBoard(lastBoardSnapshot.fen, lastBoardSnapshot.flipped, lastBoardSnapshot.hl, lastBoardSnapshot.arrows);
+    }
+
+    [
+        ['cfg-auto-play', 'auto_play', 'Auto Play'],
+        ['cfg-auto-premove', 'auto_premove', 'Auto Premove'],
+        ['cfg-auto-resign', 'auto_resign', 'Auto Resign'],
+        ['cfg-auto-draw', 'auto_draw_accept', 'Auto Remis'],
+        ['cfg-blitz-2800', 'blitz_2800_mode', '2800 Blitz Mode'],
+        ['cfg-stealth', 'stealth_mode', 'Stealth Mode'],
+        ['cfg-turbochess', 'turbochess_enabled', 'TurboChess LLM'],
+        ['cfg-show-arrows', 'show_arrows', 'Panah Chess.com'],
+        ['cfg-show-arrow-pct', 'show_arrow_pct', 'Persentase Panah'],
+        ['cfg-prethinking', 'prethinking_enabled', 'Pre-Thinking 0ms']
+    ].forEach(function(item) {
+        var el = document.getElementById(item[0]);
         if (el) el.addEventListener('change', function() {
-            var p = {}; p[pair[1]] = el.checked;
+            var p = {}; p[item[1]] = el.checked;
+            if (item[1] === 'show_arrows') { visualPrefs.show_arrows = el.checked; redrawDashboardPreview(); }
+            if (item[1] === 'show_arrow_pct') { visualPrefs.show_arrow_pct = el.checked; redrawDashboardPreview(); }
             socket.emit('update_settings', p);
+            showToast('✓ ' + item[2] + ': ' + (el.checked ? 'AKTIF' : 'NONAKTIF'));
+        });
+    });
+
+    document.querySelectorAll('.arrow-mode-btn').forEach(function(b) {
+        b.addEventListener('click', function() {
+            document.querySelectorAll('.arrow-mode-btn').forEach(function(x) { x.classList.remove('active'); });
+            this.classList.add('active');
+            var m = this.dataset.arrowMode || 'all';
+            visualPrefs.arrow_mode = m;
+            redrawDashboardPreview();
+            socket.emit('update_settings', { arrow_mode: m });
+            showToast(m === 'best' ? '✓ Mode Panah: 1 Panah Terbaik (Biru)' : '✓ Mode Panah: 3 Panah Lengkap');
+        });
+    });
+    document.querySelectorAll('.arrow-size-btn').forEach(function(b) {
+        b.addEventListener('click', function() {
+            document.querySelectorAll('.arrow-size-btn').forEach(function(x) { x.classList.remove('active'); });
+            this.classList.add('active');
+            var sz = this.dataset.arrowSize || 'medium';
+            visualPrefs.arrow_size = sz;
+            redrawDashboardPreview();
+            socket.emit('update_settings', { arrow_size: sz });
+            showToast('✓ Ukuran Panah: ' + sz.toUpperCase());
         });
     });
     var smSelect = document.getElementById('cfg-speed-mode');
@@ -2551,15 +2701,16 @@ html[data-theme="dark"] .toast { background: #f3f5f4; color: #111827; }
         });
     }
 
-    document.querySelectorAll('.color-btn').forEach(function(b) {
+    document.querySelectorAll('.color-btn[data-color]').forEach(function(b) {
         b.addEventListener('click', function() {
-            document.querySelectorAll('.color-btn').forEach(function(x) { x.classList.remove('active'); });
+            document.querySelectorAll('.color-btn[data-color]').forEach(function(x) { x.classList.remove('active'); });
             this.classList.add('active');
             var c = this.dataset.color || 'auto';
             socket.emit('update_settings', {
                 color: c, my_color: c,
                 flipped_board: c === 'auto' ? 'auto' : (c === 'white' ? 'no' : 'yes')
             });
+            showToast('✓ Warna Papan: ' + c.toUpperCase());
         });
     });
 

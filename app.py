@@ -163,6 +163,8 @@ _CFG_ENUMS = {
     'flipped_board': {'auto', 'yes', 'no'},
     'speed_mode': {'gm_byone', 'human', 'fast', 'turbo', 'instant'},
     'opening_repertoire': {'auto', 'alien', 'london', 'fried_liver', 'vienna', 'stafford', 'queens_gambit', 'none'},
+    'arrow_mode': {'all', 'best'},
+    'arrow_size': {'small', 'medium', 'large'},
 }
 _CFG_INT = {
     'engine_depth': (1, 28),
@@ -178,7 +180,11 @@ _CFG_FLOAT = {
     'break_max': (0.0, 180.0),
     'resign_threshold': (-1000.0, 1000.0),
 }
-_CFG_BOOL = {'auto_play', 'engine_only_mode', 'auto_premove', 'auto_resign', 'auto_draw_accept', 'stealth_mode', 'blitz_2800_mode', 'turbochess_enabled'}
+_CFG_BOOL = {
+    'auto_play', 'engine_only_mode', 'auto_premove', 'auto_resign',
+    'auto_draw_accept', 'stealth_mode', 'blitz_2800_mode', 'turbochess_enabled',
+    'show_arrows', 'show_arrow_pct', 'prethinking_enabled',
+}
 
 def _clamp_num(v, lo, hi, cast):
     try:
@@ -324,8 +330,20 @@ def handle_connect(auth=None):
         'my_color': _my_color_str,
         'color': _my_color_str,
         'flipped_board': _fb,
-        'speed_mode': getattr(bot, "speed_mode", "human"),
-        'engine_depth': getattr(bot, "engine_depth", 12),
+        'game_mode': getattr(bot, "game_mode", "online"),
+        'time_control': getattr(bot, "time_control", "5"),
+        'speed_mode': getattr(bot, "speed_mode", "fast"),
+        'engine_depth': getattr(bot, "engine_depth", 18),
+        'show_arrows': getattr(bot, "show_arrows", True),
+        'arrow_mode': getattr(bot, "arrow_mode", "all"),
+        'show_arrow_pct': getattr(bot, "show_arrow_pct", True),
+        'arrow_size': getattr(bot, "arrow_size", "medium"),
+        'prethinking_enabled': getattr(bot, "prethinking_enabled", True),
+        'variety_margin': getattr(bot, "variety_margin", 30),
+        'blunder_rate': getattr(bot, "blunder_rate", 0.03),
+        'break_min': getattr(bot, "break_min", 1.0),
+        'break_max': getattr(bot, "break_max", 2.5),
+        'resign_threshold': getattr(bot, "resign_threshold", -8.0),
         'tactics': getattr(bot, "tactic_stats", {"fork": 0, "pin": 0, "skewer": 0, "attack": 0}),
         'eval_history': getattr(bot, "eval_history", [])[-120:],
         'last_eval': getattr(bot, "last_eval_score", 0.0),
