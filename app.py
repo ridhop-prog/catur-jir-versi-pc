@@ -162,7 +162,7 @@ _CFG_ENUMS = {
     'my_color': {'auto', 'white', 'black'},
     'flipped_board': {'auto', 'yes', 'no'},
     'speed_mode': {'gm_byone', 'human', 'fast', 'turbo', 'instant'},
-    'opening_repertoire': {'auto', 'alien', 'london', 'fried_liver', 'vienna', 'stafford', 'queens_gambit', 'none'},
+    'opening_repertoire': {'auto', 'alien', 'london', 'fried_liver', 'vienna', 'stafford', 'kings_gambit', 'smith_morra', 'queens_gambit', 'none'},
     'arrow_mode': {'all', 'best'},
     'arrow_size': {'small', 'medium', 'large'},
 }

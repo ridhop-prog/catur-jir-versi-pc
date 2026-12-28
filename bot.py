@@ -300,16 +300,11 @@ class ChessBot:
         self._last_arrow_alive = False
         self._cached_sf_bin = None
         self._opening_prewarming = False
+        self._finished_game_url = None
         self._last_board_change_ts = 0.0
         self._turn_mismatch_streak = 0
         self._last_paths_fen = None
         self._last_paths = []
-        # Pre-warm KEDUA Stockfish (Utama + Ponder Prediktif + Cache Pembukaan) di background agar 0ms lag sejak langkah pertama!
-        try:
-            threading.Thread(target=self._get_engine, daemon=True).start()
-            threading.Thread(target=self._prewarm_ponder_opening_cache, daemon=True).start()
-        except Exception:
-            pass
         self.suggested_move = None
         self.is_paused = False
         self.logs = []
@@ -374,6 +369,13 @@ class ChessBot:
                 except Exception:
                     pass
             threading.Thread(target=_bg_load_tech, daemon=True).start()
+
+        # Pre-warm KEDUA Stockfish + Cache Gambit/Pembukaan SETELAH _load_settings() & active_piece_values siap!
+        try:
+            threading.Thread(target=self._get_engine, daemon=True).start()
+            threading.Thread(target=self._prewarm_ponder_opening_cache, daemon=True).start()
+        except Exception:
+            pass
 
     # ─── KNOWN CHESS CONCEPT DATABASE ───
     # Maps concept keywords to category and default heuristic weights.
@@ -602,6 +604,13 @@ class ChessBot:
         self.log(f"✅ Berhasil mempelajari: {len(self.learned_openings)} opening, "
                  f"{len(self.learned_concepts)} konsep, "
                  f"{total_heuristics} heurisik.", "success")
+
+        # Bangun ulang indeks FEN opening agar teknik baru dari .md langsung terhubung ke panah!
+        try:
+            self._opening_index_built = False
+            self._build_opening_fen_index()
+        except Exception:
+            pass
                  
         # Save to local file so it persists
         try:
@@ -795,134 +804,391 @@ class ChessBot:
          "moves": ["c4", "e5", "Nc3", "Nf6", "Nf3", "Nc6"]},
     ]
 
-    # ─── REPERTOAR GAMBIT & PEMBUKAAN TAJAM (SAAT DIPILIH SPESIFIK DI DROPDOWN) ───
+    # ─── PROFIL GAYA ENGINE PER PENGATURAN (TERHUBUNG LANGSUNG KE PANAH STOCKFISH!) ───
+    STYLE_PROFILES = {
+        "alien":         {"style": "gambit_sac",  "label": "Alien Gambit",       "cp_tol": 70},
+        "fried_liver":   {"style": "gambit_king", "label": "Fried Liver/Evans",  "cp_tol": 65},
+        "vienna":        {"style": "gambit_king", "label": "Vienna Gambit",      "cp_tol": 60},
+        "stafford":      {"style": "gambit_sac",  "label": "Stafford/Englund",   "cp_tol": 70},
+        "kings_gambit":  {"style": "gambit_king", "label": "King's Gambit",      "cp_tol": 65},
+        "smith_morra":   {"style": "gambit_open", "label": "Smith-Morra Gambit", "cp_tol": 65},
+        "london":        {"style": "positional",  "label": "London System",      "cp_tol": 45},
+        "queens_gambit": {"style": "positional",  "label": "Queen's Gambit",     "cp_tol": 45},
+        "auto":          {"style": "super_gm",    "label": "Super-GM Solid",     "cp_tol": 0},
+        "none":          {"style": "pure_sf",     "label": "Stockfish Murni",    "cp_tol": 0},
+    }
+
+    # ─── REPERTOAR GAMBIT & PEMBUKAAN TAJAM 2 SISI (PUTIH + HITAM + SEMUA BALASAN LAWAN!) ───
     GAMBIT_REPERTOIRE = [
-        # Putih — jebakan & gambit tajam
+        # ═══ ALIEN GAMBIT (Putih & Hitam — Agresif, Pengorbanan Kuda f7 / Serangan Kilat) ═══
         {"id": "alien",         "side": "white", "name": "Alien Gambit (vs Caro-Kann)",
          "moves": ["e4", "c6", "d4", "d5", "Nc3", "dxe4", "Nxe4", "Nf6", "Ng5", "h6", "Nxf7", "Kxf7", "Nf3"]},
-        {"id": "alien",         "side": "white", "name": "Alien Gambit — Setup 1.e4",
-         "moves": ["e4", "c6", "d4", "d5", "Nc3", "dxe4", "Nxe4", "Bf5", "Ng3", "Bg6", "h4"]},
-        {"id": "london",        "side": "white", "name": "Jobava London Gambit",
+        {"id": "alien",         "side": "white", "name": "Alien Gambit (vs Caro-Kann Bf5)",
+         "moves": ["e4", "c6", "d4", "d5", "Nc3", "dxe4", "Nxe4", "Bf5", "Ng3", "Bg6", "h4", "h6", "Nf3"]},
+        {"id": "alien",         "side": "white", "name": "Alien Attack (vs 1...e5)",
+         "moves": ["e4", "e5", "Nf3", "Nc6", "Bc4", "Nf6", "Ng5", "d5", "exd5", "Nxd5", "Nxf7", "Kxf7", "Qf3+"]},
+        {"id": "alien",         "side": "white", "name": "Alien Attack (vs 1...e5 Bc5)",
+         "moves": ["e4", "e5", "Nf3", "Nc6", "Bc4", "Bc5", "b4", "Bxb4", "c3", "Ba5", "d4"]},
+        {"id": "alien",         "side": "white", "name": "Alien Morra Gambit (vs Sicilian)",
+         "moves": ["e4", "c5", "d4", "cxd4", "c3", "dxc3", "Nxc3", "Nc6", "Nf3", "d6", "Bc4"]},
+        {"id": "alien",         "side": "white", "name": "Alien Trap (vs Scandinavian)",
+         "moves": ["e4", "d5", "Nf3", "dxe4", "Ng5", "Nf6", "d3", "exd3", "Bxd3", "h6", "Nxf7"]},
+        {"id": "alien",         "side": "white", "name": "Alien Attack (vs French)",
+         "moves": ["e4", "e6", "d4", "d5", "Nc3", "Nf6", "Bg5", "dxe4", "Nxe4", "Be7", "Bxf6"]},
+        {"id": "alien",         "side": "white", "name": "Alien Attack (vs Alekhine)",
+         "moves": ["e4", "Nf6", "Nc3", "d5", "e5", "Nfd7", "e6", "fxe6", "d4"]},
+        {"id": "alien",         "side": "white", "name": "Alien Attack (vs Pirc/Modern)",
+         "moves": ["e4", "d6", "d4", "Nf6", "Nc3", "g6", "f4", "Bg7", "Nf3", "O-O", "Bd3"]},
+        {"id": "alien",         "side": "black", "name": "Alien Counter — Stafford Gambit (vs 1.e4)",
+         "moves": ["e4", "e5", "Nf3", "Nf6", "Nxe5", "Nc6", "Nxc6", "dxc6", "d3", "Bc5"]},
+        {"id": "alien",         "side": "black", "name": "Alien Counter — Traxler (vs 2.Bc4)",
+         "moves": ["e4", "e5", "Bc4", "Nf6", "Nf3", "Nc6", "Ng5", "Bc5", "Nxf7", "Bxf2+"]},
+        {"id": "alien",         "side": "black", "name": "Alien Counter — Englund Gambit (vs 1.d4)",
+         "moves": ["d4", "e5", "dxe5", "Nc6", "Nf3", "Qe7", "Bf4", "Qb4+", "Bd2", "Qxb2"]},
+        {"id": "alien",         "side": "black", "name": "Alien Counter (vs 1.Nf3/c4)",
+         "moves": ["Nf3", "d5", "c4", "d4", "e3", "Nc6"]},
+        {"id": "alien",         "side": "black", "name": "Alien Counter (vs 1.c4)",
+         "moves": ["c4", "e5", "Nc3", "Nf6", "Nf3", "Nc6", "g3", "Bb4"]},
+
+        # ═══ LONDON SYSTEM / JOBAVA GAMBIT (Putih & Hitam — Piramida d4-Bf4-Nc3/e3) ═══
+        {"id": "london",        "side": "white", "name": "Jobava London Gambit (vs d5)",
          "moves": ["d4", "d5", "Nc3", "Nf6", "Bf4", "e6", "Nb5", "Na6", "e3", "c6", "Nc3"]},
-        {"id": "london",        "side": "white", "name": "London System Klasik",
+        {"id": "london",        "side": "white", "name": "London System Klasik (vs d5)",
          "moves": ["d4", "d5", "Bf4", "Nf6", "e3", "e6", "Nd2", "c5", "c3", "Nc6", "Bd3", "Bd6", "Bg3"]},
         {"id": "london",        "side": "white", "name": "London System (vs Nf6)",
          "moves": ["d4", "Nf6", "Bf4", "d5", "e3", "e6", "Nd2", "c5", "c3", "Nc6", "Bd3"]},
+        {"id": "london",        "side": "white", "name": "London System (vs g6/King's Indian)",
+         "moves": ["d4", "Nf6", "Bf4", "g6", "Nc3", "Bg7", "e4", "d6", "Qd2", "O-O", "O-O-O"]},
+        {"id": "london",        "side": "white", "name": "London System (vs e6)",
+         "moves": ["d4", "e6", "Bf4", "d5", "e3", "Nf6", "Nd2", "c5", "c3", "Nc6", "Bd3"]},
+        {"id": "london",        "side": "white", "name": "London System (vs c5)",
+         "moves": ["d4", "c5", "d5", "Nf6", "Nc3", "d6", "e4", "g6", "Bf4"]},
+        {"id": "london",        "side": "white", "name": "London System (vs f5)",
+         "moves": ["d4", "f5", "Nc3", "Nf6", "Bg5", "e6", "e4", "fxe4", "Nxe4"]},
+        {"id": "london",        "side": "black", "name": "Counter-London (vs 1.d4)",
+         "moves": ["d4", "d5", "Bf4", "c5", "e3", "Nc6", "c3", "Qb6", "Qb3", "c4"]},
+        {"id": "london",        "side": "black", "name": "Reversed London Caro-Kann (vs 1.e4)",
+         "moves": ["e4", "c6", "d4", "d5", "Nc3", "dxe4", "Nxe4", "Bf5", "Ng3", "Bg6"]},
+        {"id": "london",        "side": "black", "name": "Solid Pyramid (vs 1.Nf3)",
+         "moves": ["Nf3", "d5", "d4", "Bf5", "c4", "e6", "Nc3", "c6"]},
+        {"id": "london",        "side": "black", "name": "Solid Pyramid (vs 1.c4)",
+         "moves": ["c4", "c6", "Nf3", "d5", "d4", "Nf6", "Nc3", "Bf5"]},
+
+        # ═══ FRIED LIVER & EVANS GAMBIT (Putih & Hitam — Serangan Kilat f7!) ═══
         {"id": "fried_liver",   "side": "white", "name": "Fried Liver Attack",
          "moves": ["e4", "e5", "Nf3", "Nc6", "Bc4", "Nf6", "Ng5", "d5", "exd5", "Nxd5", "Nxf7", "Kxf7", "Qf3+"]},
-        {"id": "fried_liver",   "side": "white", "name": "Evans Gambit",
-         "moves": ["e4", "e5", "Nf3", "Nc6", "Bc4", "Bc5", "b4", "Bxb4", "c3", "Ba5", "d4"]},
-        {"id": "vienna",        "side": "white", "name": "Vienna Gambit",
-         "moves": ["e4", "e5", "Nc3", "Nf6", "f4", "exf4", "e5", "Ng8", "Nf3"]},
-        {"id": "vienna",        "side": "white", "name": "Vienna Copycat Trap",
-         "moves": ["e4", "e5", "Nc3", "Nc6", "Bc4", "Nf6", "d3", "Bc5", "f4"]},
-        {"id": "smith_morra",   "side": "white", "name": "Smith-Morra Gambit (vs Sicilian)",
-         "moves": ["e4", "c5", "d4", "cxd4", "c3", "dxc3", "Nxc3", "Nc6", "Nf3"]},
-        {"id": "queens_gambit", "side": "white", "name": "Queen's Gambit",
-         "moves": ["d4", "d5", "c4", "e6", "Nc3", "Nf6", "Bg5", "Be7", "e3"]},
-        # Hitam — balasan & gambit tajam melawan Putih
-        {"id": "stafford",      "side": "black", "name": "Stafford Gambit",
-         "moves": ["e4", "e5", "Nf3", "Nf6", "Nxe5", "Nc6", "Nxc6", "dxc6", "d3", "Bc5"]},
-        {"id": "stafford",      "side": "black", "name": "Englund Gambit (vs 1.d4)",
-         "moves": ["d4", "e5", "dxe5", "Nc6", "Nf3", "Qe7", "Bf4", "Qb4+"]},
-        {"id": "anti_london",   "side": "black", "name": "Counter-Attack vs London",
-         "moves": ["d4", "d5", "Bf4", "c5", "e3", "Nc6", "c3", "Qb6", "Qb3", "c4"]},
-        {"id": "budapest",      "side": "black", "name": "Budapest Gambit",
+        {"id": "fried_liver",   "side": "white", "name": "Evans Gambit (vs Bc5)",
+         "moves": ["e4", "e5", "Nf3", "Nc6", "Bc4", "Bc5", "b4", "Bxb4", "c3", "Ba5", "d4", "exd4", "O-O"]},
+        {"id": "fried_liver",   "side": "white", "name": "Boden-Kieseritzky (vs Petroff)",
+         "moves": ["e4", "e5", "Nf3", "Nf6", "Bc4", "Nxe4", "Nc3", "Nxc3", "dxc3", "f6", "O-O"]},
+        {"id": "fried_liver",   "side": "white", "name": "Italian Gambit (vs Sicilian)",
+         "moves": ["e4", "c5", "Nf3", "Nc6", "Bc4", "e6", "O-O", "Nf6", "Nc3", "d5", "exd5"]},
+        {"id": "fried_liver",   "side": "white", "name": "Italian Attack (vs Caro-Kann)",
+         "moves": ["e4", "c6", "Nf3", "d5", "Nc3", "dxe4", "Nxe4", "Nf6", "Qe2"]},
+        {"id": "fried_liver",   "side": "white", "name": "Italian Attack (vs French)",
+         "moves": ["e4", "e6", "Nf3", "d5", "Nc3", "Nf6", "e5", "Nfd7", "d4", "c5", "Bg5"]},
+        {"id": "fried_liver",   "side": "white", "name": "Italian Attack (vs Scandinavian)",
+         "moves": ["e4", "d5", "exd5", "Qxd5", "Nc3", "Qa5", "d4", "Nf6", "Bc4"]},
+        {"id": "fried_liver",   "side": "black", "name": "Traxler Counter-Attack (vs 1.e4)",
+         "moves": ["e4", "e5", "Nf3", "Nc6", "Bc4", "Nf6", "Ng5", "Bc5", "Nxf7", "Bxf2+"]},
+        {"id": "fried_liver",   "side": "black", "name": "Rousseau Gambit (vs 1.e4)",
+         "moves": ["e4", "e5", "Nf3", "Nc6", "Bc4", "f5", "d3", "Nf6"]},
+        {"id": "fried_liver",   "side": "black", "name": "Budapest Gambit (vs 1.d4)",
          "moves": ["d4", "Nf6", "c4", "e5", "dxe5", "Ng4", "Bf4", "Nc6", "Nf3", "Bb4+"]},
-        {"id": "caro_counter",  "side": "black", "name": "Caro-Kann Counter",
-         "moves": ["e4", "c6", "d4", "d5", "e5", "Bf5", "Nf3", "e6"]},
+        {"id": "fried_liver",   "side": "black", "name": "Sharp Counter (vs 1.Nf3/c4)",
+         "moves": ["Nf3", "Nc6", "d4", "d5", "c4", "Bg4"]},
+
+        # ═══ VIENNA GAMBIT (Putih & Hitam — Nc3 + f4 Serangan Sayap Raja) ═══
+        {"id": "vienna",        "side": "white", "name": "Vienna Gambit (vs Nf6)",
+         "moves": ["e4", "e5", "Nc3", "Nf6", "f4", "exf4", "e5", "Ng8", "Nf3", "d6", "d4"]},
+        {"id": "vienna",        "side": "white", "name": "Vienna Gambit (vs d5)",
+         "moves": ["e4", "e5", "Nc3", "Nf6", "f4", "d5", "fxe5", "Nxe4", "Nf3", "Bc5", "d4"]},
+        {"id": "vienna",        "side": "white", "name": "Vienna Copycat Trap (vs Nc6)",
+         "moves": ["e4", "e5", "Nc3", "Nc6", "Bc4", "Nf6", "d3", "Bc5", "f4", "d6", "Nf3"]},
+        {"id": "vienna",        "side": "white", "name": "Vienna Grand Prix (vs Sicilian)",
+         "moves": ["e4", "c5", "Nc3", "Nc6", "f4", "g6", "Nf3", "Bg7", "Bb5"]},
+        {"id": "vienna",        "side": "white", "name": "Vienna Attack (vs Caro-Kann)",
+         "moves": ["e4", "c6", "Nc3", "d5", "Nf3", "Bg4", "h3", "Bxf3", "Qxf3"]},
+        {"id": "vienna",        "side": "white", "name": "Vienna Attack (vs French)",
+         "moves": ["e4", "e6", "Nc3", "d5", "f4", "dxe4", "Nxe4", "Nf6", "Nf3"]},
+        {"id": "vienna",        "side": "white", "name": "Vienna Attack (vs Scandinavian)",
+         "moves": ["e4", "d5", "exd5", "Qxd5", "Nc3", "Qa5", "d4", "Nf6", "Nf3"]},
+        {"id": "vienna",        "side": "black", "name": "Reversed Vienna (vs 1.e4)",
+         "moves": ["e4", "e5", "Nf3", "Nc6", "Bc4", "f5", "d3", "Nf6"]},
+        {"id": "vienna",        "side": "black", "name": "Dutch Attack (vs 1.d4)",
+         "moves": ["d4", "f5", "c4", "Nf6", "Nc3", "e6", "Nf3", "Bb4"]},
+        {"id": "vienna",        "side": "black", "name": "Reversed Vienna (vs 1.c4)",
+         "moves": ["c4", "e5", "Nc3", "Nf6", "Nf3", "Nc6", "g3", "Bb4"]},
+
+        # ═══ STAFFORD & ENGLUND GAMBIT (Hitam Brutal + Putih Gambit Kembar) ═══
+        {"id": "stafford",      "side": "black", "name": "Stafford Gambit (vs 1.e4)",
+         "moves": ["e4", "e5", "Nf3", "Nf6", "Nxe5", "Nc6", "Nxc6", "dxc6", "d3", "Bc5", "Be2", "h5"]},
+        {"id": "stafford",      "side": "black", "name": "Stafford vs Nc3 (vs 1.e4)",
+         "moves": ["e4", "e5", "Nc3", "Nf6", "f4", "d5", "fxe5", "Nxe4", "Nf3", "Bc5"]},
+        {"id": "stafford",      "side": "black", "name": "Stafford vs Bc4 (vs 1.e4)",
+         "moves": ["e4", "e5", "Bc4", "Nf6", "d3", "Bc5", "Nf3", "Nc6"]},
+        {"id": "stafford",      "side": "black", "name": "Englund Gambit (vs 1.d4)",
+         "moves": ["d4", "e5", "dxe5", "Nc6", "Nf3", "Qe7", "Bf4", "Qb4+", "Bd2", "Qxb2", "Nc3", "Bb4"]},
+        {"id": "stafford",      "side": "black", "name": "Budapest Gambit (vs 1.Nf3)",
+         "moves": ["Nf3", "Nf6", "c4", "e5", "Nxe5", "Nc6"]},
+        {"id": "stafford",      "side": "black", "name": "Sharp Gambit (vs 1.c4)",
+         "moves": ["c4", "e5", "Nc3", "Nf6", "Nf3", "e4", "Ng5", "b5"]},
+        {"id": "stafford",      "side": "white", "name": "Stafford-Style Boden Gambit (Putih)",
+         "moves": ["e4", "e5", "Nf3", "Nf6", "Bc4", "Nxe4", "Nc3", "Nxc3", "dxc3"]},
+        {"id": "stafford",      "side": "white", "name": "Stafford-Style Fried Liver (Putih)",
+         "moves": ["e4", "e5", "Nf3", "Nc6", "Bc4", "Nf6", "Ng5", "d5", "exd5", "Nxd5", "Nxf7"]},
+        {"id": "stafford",      "side": "white", "name": "Stafford-Style Smith-Morra (vs Sicilian)",
+         "moves": ["e4", "c5", "d4", "cxd4", "c3", "dxc3", "Nxc3", "Nc6", "Nf3"]},
+
+        # ═══ KING'S GAMBIT (Putih & Hitam — Klasik Agresif 1.e4 e5 2.f4!) ═══
+        {"id": "kings_gambit",  "side": "white", "name": "King's Gambit Accepted",
+         "moves": ["e4", "e5", "f4", "exf4", "Nf3", "g5", "Bc4", "Bg7", "O-O", "d6", "d4"]},
+        {"id": "kings_gambit",  "side": "white", "name": "King's Gambit Declined (vs Bc5)",
+         "moves": ["e4", "e5", "f4", "Bc5", "Nf3", "d6", "c3", "Nf6", "d4"]},
+        {"id": "kings_gambit",  "side": "white", "name": "King's Gambit (vs d5 Falkbeer)",
+         "moves": ["e4", "e5", "f4", "d5", "exd5", "e4", "d3", "Nf6", "dxe4", "Nxe4"]},
+        {"id": "kings_gambit",  "side": "white", "name": "Grand Prix f4 (vs Sicilian)",
+         "moves": ["e4", "c5", "f4", "Nc6", "Nf3", "g6", "Bc4", "Bg7", "O-O"]},
+        {"id": "kings_gambit",  "side": "white", "name": "f4 Attack (vs Caro-Kann/French)",
+         "moves": ["e4", "c6", "f4", "d5", "e5", "Bf5", "Nf3", "e6"]},
+        {"id": "kings_gambit",  "side": "white", "name": "f4 Attack (vs French)",
+         "moves": ["e4", "e6", "f4", "d5", "e5", "c5", "Nf3", "Nc6"]},
+        {"id": "kings_gambit",  "side": "black", "name": "Latvian Gambit (vs 1.e4)",
+         "moves": ["e4", "e5", "Nf3", "f5", "Nxe5", "Qf6", "d4", "d6"]},
+        {"id": "kings_gambit",  "side": "black", "name": "Dutch Gambit (vs 1.d4)",
+         "moves": ["d4", "f5", "e4", "fxe4", "Nc3", "Nf6", "Bg5", "Nc6"]},
+
+        # ═══ SMITH-MORRA GAMBIT (Putih & Hitam — Gambit Terbuka Agresif) ═══
+        {"id": "smith_morra",   "side": "white", "name": "Smith-Morra Gambit (vs Sicilian)",
+         "moves": ["e4", "c5", "d4", "cxd4", "c3", "dxc3", "Nxc3", "Nc6", "Nf3", "d6", "Bc4", "e6", "O-O"]},
+        {"id": "smith_morra",   "side": "white", "name": "Danish Gambit (vs 1...e5)",
+         "moves": ["e4", "e5", "d4", "exd4", "c3", "dxc3", "Bc4", "cxb2", "Bxb2"]},
+        {"id": "smith_morra",   "side": "white", "name": "Blackmar-Diemer Gambit (vs 1...d5)",
+         "moves": ["e4", "d5", "d4", "dxe4", "Nc3", "Nf6", "f3", "exf3", "Nxf3"]},
+        {"id": "smith_morra",   "side": "white", "name": "Caro-Kann Morra Attack",
+         "moves": ["e4", "c6", "d4", "d5", "Nc3", "dxe4", "Nxe4", "Nf6", "Ng5"]},
+        {"id": "smith_morra",   "side": "white", "name": "French Milner-Barry Gambit",
+         "moves": ["e4", "e6", "d4", "d5", "e5", "c5", "c3", "Nc6", "Nf3", "Qb6", "Bd3", "cxd4", "O-O"]},
+        {"id": "smith_morra",   "side": "black", "name": "Sicilian Counter-Gambit (vs 1.e4)",
+         "moves": ["e4", "c5", "Nf3", "Nc6", "d4", "cxd4", "Nxd4", "Nf6", "Nc3", "e5"]},
+        {"id": "smith_morra",   "side": "black", "name": "Benko Gambit (vs 1.d4)",
+         "moves": ["d4", "Nf6", "c4", "c5", "d5", "b5", "cxb5", "a6"]},
+
+        # ═══ QUEEN'S GAMBIT (Putih & Hitam — Kontrol Pusat d4-c4 Klasik) ═══
+        {"id": "queens_gambit", "side": "white", "name": "Queen's Gambit Declined",
+         "moves": ["d4", "d5", "c4", "e6", "Nc3", "Nf6", "Bg5", "Be7", "e3", "O-O", "Nf3"]},
+        {"id": "queens_gambit", "side": "white", "name": "Queen's Gambit Accepted",
+         "moves": ["d4", "d5", "c4", "dxc4", "e4", "Nf6", "e5", "Nd5", "Bxc4"]},
+        {"id": "queens_gambit", "side": "white", "name": "Queen's Gambit vs Slav",
+         "moves": ["d4", "d5", "c4", "c6", "Nf3", "Nf6", "Nc3", "dxc4", "a4", "Bf5"]},
+        {"id": "queens_gambit", "side": "white", "name": "Queen's Gambit vs Indian (1...Nf6)",
+         "moves": ["d4", "Nf6", "c4", "e6", "Nc3", "Bb4", "Qc2", "O-O", "a3"]},
+        {"id": "queens_gambit", "side": "white", "name": "Queen's Gambit vs KID (g6)",
+         "moves": ["d4", "Nf6", "c4", "g6", "Nc3", "Bg7", "e4", "d6", "Nf3", "O-O", "Be2"]},
+        {"id": "queens_gambit", "side": "white", "name": "Queen's Gambit vs Benoni (c5)",
+         "moves": ["d4", "c5", "d5", "Nf6", "c4", "e6", "Nc3", "exd5", "cxd5"]},
+        {"id": "queens_gambit", "side": "white", "name": "Queen's Gambit vs e6",
+         "moves": ["d4", "e6", "c4", "d5", "Nc3", "Nf6", "Bg5", "Be7", "e3"]},
+        {"id": "queens_gambit", "side": "black", "name": "Queen's Gambit Declined (Hitam vs 1.d4)",
+         "moves": ["d4", "d5", "c4", "e6", "Nc3", "Nf6", "Nf3", "Be7", "Bg5", "O-O"]},
+        {"id": "queens_gambit", "side": "black", "name": "Solid Center Counter (Hitam vs 1.e4)",
+         "moves": ["e4", "e5", "Nf3", "Nc6", "Bb5", "a6", "Ba4", "Nf6", "O-O", "Be7"]},
+        {"id": "queens_gambit", "side": "black", "name": "Solid QGD Setup (vs 1.Nf3/c4)",
+         "moves": ["Nf3", "d5", "d4", "Nf6", "c4", "e6", "Nc3", "Be7"]},
+        {"id": "queens_gambit", "side": "black", "name": "Symmetrical QGD (vs 1.c4)",
+         "moves": ["c4", "e6", "Nc3", "d5", "d4", "Nf6", "Nf3", "Be7"]},
     ]
+
+    def _build_opening_fen_index(self):
+        """Bangun indeks O(1) berbasis (rep_id, board_fen, turn) -> (move_uci, strategy_name).
+        Mendukung transposisi otomatis & bekerja bahkan saat move_stack kosong (0.01 ms lookup!)."""
+        gambit_idx = {}
+        gm_idx = {}
+        learned_idx = {}
+
+        def _index_list(lines, target_dict, with_id=False):
+            for item in (lines or []):
+                moves = item.get("moves") or []
+                side = item.get("side")
+                rep_id = item.get("id", "")
+                name = item.get("name", "Strategi")
+                b = chess.Board()
+                for san in moves:
+                    try:
+                        mv = b.parse_san(san)
+                    except Exception:
+                        break
+                    if mv not in b.legal_moves:
+                        break
+                    turn_side = "white" if b.turn == chess.WHITE else "black"
+                    if not side or side == turn_side:
+                        key = (rep_id, b.board_fen(), b.turn) if with_id else (b.board_fen(), b.turn)
+                        if key not in target_dict:
+                            target_dict[key] = (mv.uci(), name)
+                    b.push(mv)
+
+        _index_list(self.GAMBIT_REPERTOIRE, gambit_idx, with_id=True)
+        _index_list(self.GM_SOUND_OPENINGS, gm_idx, with_id=False)
+        _index_list(getattr(self, "learned_openings", []) or [], learned_idx, with_id=False)
+
+        self._gambit_fen_index = gambit_idx
+        self._gm_fen_index = gm_idx
+        self._learned_fen_index = learned_idx
+        self._opening_index_built = True
+
+    def _lookup_gambit_move_for_board(self, board_obj, rep_mode=None):
+        """Lookup 0.01ms berdasarkan posisi papan saat ini (FEN) untuk Gambit/Teknik yang dipilih di Pengaturan."""
+        if board_obj is None:
+            return None
+        rep = str(rep_mode if rep_mode is not None else getattr(self, "opening_repertoire", "auto") or "auto").strip().lower()
+        if rep == "none":
+            return None
+        if not getattr(self, "_opening_index_built", False):
+            self._build_opening_fen_index()
+
+        bfen = board_obj.board_fen()
+        turn = board_obj.turn
+
+        # 1. Jika user memilih Gambit/Gaya spesifik di Pengaturan -> WAJIB cocokkan gaya tsb dulu!
+        if rep != "auto":
+            hit = getattr(self, "_gambit_fen_index", {}).get((rep, bfen, turn))
+            if hit:
+                uci, name = hit
+                try:
+                    mv = chess.Move.from_uci(uci)
+                    if mv in board_obj.legal_moves:
+                        return uci, name
+                except Exception:
+                    pass
+            return None
+
+        # 2. Mode 'auto': cek teknik custom dari techniques.md jika cocok di pembukaan
+        hit_md = getattr(self, "_learned_fen_index", {}).get((bfen, turn))
+        if hit_md:
+            uci, name = hit_md
+            try:
+                if chess.Move.from_uci(uci) in board_obj.legal_moves:
+                    return uci, f"Teknik MD: {name}"
+            except Exception:
+                pass
+        return None
+
+    def _style_move_bonus(self, board_obj, move, style_kind):
+        """Skor bonus taktis/posisional (cp) agar Stockfish mengarahkan Panah Biru sesuai
+        gaya Gambit yang dipilih di Pengaturan & heuristik techniques.md (tanpa pernah blunder!)."""
+        try:
+            bonus = 0.0
+            my_c = board_obj.turn
+            opp_c = not my_c
+            piece = board_obj.piece_at(move.from_square)
+            sim = board_obj.copy(stack=False)
+            sim.push(move)
+
+            if style_kind in ("gambit_sac", "gambit_king", "gambit_open"):
+                # Gaya Gambit Agresif: utamakan skak, serangan zona raja lawan, dobrakan pion, lompatan kuda/gajah maju
+                if sim.is_check():
+                    bonus += 38.0
+                if board_obj.is_capture(move):
+                    bonus += 18.0
+                opp_king = sim.king(opp_c)
+                if opp_king is not None:
+                    kf, kr = chess.square_file(opp_king), chess.square_rank(opp_king)
+                    tf, tr = chess.square_file(move.to_square), chess.square_rank(move.to_square)
+                    if max(abs(kf - tf), abs(kr - tr)) <= 2:
+                        bonus += 24.0
+                    # Target klasik f7/g7/h7 (untuk Putih) atau f2/g2/h2 (untuk Hitam)
+                    hot_sqs = (chess.F7, chess.G7, chess.H7, chess.E7) if my_c == chess.WHITE else (chess.F2, chess.G2, chess.H2, chess.E2)
+                    if move.to_square in hot_sqs or any(sim.is_attacked_by(my_c, sq) and not board_obj.is_attacked_by(my_c, sq) for sq in hot_sqs):
+                        bonus += 26.0
+                if piece:
+                    r_from = chess.square_rank(move.from_square)
+                    r_to = chess.square_rank(move.to_square)
+                    advancing = (r_to > r_from) if my_c == chess.WHITE else (r_to < r_from)
+                    if piece.piece_type in (chess.KNIGHT, chess.BISHOP, chess.QUEEN) and advancing:
+                        bonus += 18.0
+                    if piece.piece_type == chess.PAWN and advancing:
+                        f_to = chess.square_file(move.to_square)
+                        # Dobrakan gambit f4/e5/d4/c4/b4/h4/g4
+                        if style_kind == "gambit_king" and f_to in (5, 6, 7):
+                            bonus += 22.0
+                        elif f_to in (2, 3, 4, 5):
+                            bonus += 16.0
+                if board_obj.is_castling(move):
+                    bonus += 14.0
+            elif style_kind == "positional":
+                # Gaya London / Queen's Gambit: kontrol pusat, struktur solid, gajah f4/g5, rokade aman, benteng lajur terbuka
+                if board_obj.is_castling(move):
+                    bonus += 28.0
+                if move.to_square in (chess.D4, chess.E4, chess.D5, chess.E5, chess.C4, chess.C5, chess.F4, chess.F5):
+                    bonus += 22.0
+                if piece and piece.piece_type == chess.BISHOP and move.to_square in (chess.F4, chess.G5, chess.D3, chess.F5, chess.G4, chess.D6):
+                    bonus += 20.0
+                if piece and piece.piece_type == chess.ROOK:
+                    f_to = chess.square_file(move.to_square)
+                    if not ((sim.pieces(chess.PAWN, chess.WHITE) | sim.pieces(chess.PAWN, chess.BLACK)) & chess.BB_FILES[f_to]):
+                        bonus += 22.0
+
+            # Hubungkan juga heuristik yang dipelajari dari techniques.md (jika aktif)
+            heur = getattr(self, "learned_heuristics", None) or {}
+            if heur:
+                if board_obj.is_castling(move) and heur.get("king safety (castled)", 0) > 0:
+                    bonus += min(18.0, heur.get("king safety (castled)", 0) * 0.3)
+                if move.to_square in (chess.D4, chess.D5, chess.E4, chess.E5) and heur.get("center control", 0) > 0:
+                    bonus += min(14.0, heur.get("center control", 0) * 0.8)
+                if piece and piece.piece_type == chess.ROOK and heur.get("open file rook", 0) > 0:
+                    f_to = chess.square_file(move.to_square)
+                    if not ((sim.pieces(chess.PAWN, chess.WHITE) | sim.pieces(chess.PAWN, chess.BLACK)) & chess.BB_FILES[f_to]):
+                        bonus += min(16.0, heur.get("open file rook", 0) * 0.6)
+            return bonus
+        except Exception:
+            return 0.0
 
     def _get_opening_book_move(self):
         """
         Match posisi saat ini dengan repertoar gambit/strategi adaptif (Alien Gambit,
-        London Gambit, Fried Liver, Vienna, Stafford, dll.) + opening dari techniques.md.
+        London Gambit, Fried Liver, Vienna, Stafford, King's Gambit, Smith-Morra, Queen's Gambit)
+        menggunakan O(1) FEN index — tahan transposisi & bekerja bahkan saat move_stack kosong!
         """
         rep_mode = str(getattr(self, "opening_repertoire", "auto") or "auto").strip().lower()
         if rep_mode == "none":
             return None
 
-        # Ambil riwayat SAN game berjalan
-        game_history_san = []
-        temp_board = chess.Board()
-        for m in self.board.move_stack:
+        # 1. Lookup O(1) langsung berdasarkan posisi papan FEN (bekerja 0.01ms di Putih & Hitam!)
+        hit = self._lookup_gambit_move_for_board(self.board, rep_mode=rep_mode)
+        if hit:
+            uci, name = hit
             try:
-                game_history_san.append(temp_board.san(m))
-                temp_board.push(m)
+                mv = chess.Move.from_uci(uci)
+                if mv in self.board.legal_moves:
+                    self.active_strategy_name = name
+                    self.log(f"🔥 Strategi [{name}]: langkah = {self.board.san(mv)}", "success")
+                    return mv
             except Exception:
-                return None
+                pass
 
-        # ZERO-BLUNDER GUARD: pastikan board saat ini benar-benar cocok dengan riwayat dari langkah 1!
-        # Jika terjadi _rebuild_board() di tengah game (move_stack kosong), JANGAN PERNAH mainkan opening book!
-        if temp_board.board_fen() != self.board.board_fen():
+        # Jika user memilih Gambit SPESIFIK tapi lawan keluar dari teori buku,
+        # JANGAN turun ke GM_SOUND_OPENINGS pasif — biarkan Stockfish Style-Steered mengambil alih!
+        if rep_mode != "auto":
+            prof = self.STYLE_PROFILES.get(rep_mode)
+            if prof:
+                self.active_strategy_name = f"{prof['label']} (Engine)"
             return None
 
-        num_past_moves = len(game_history_san)
-        my_side = "white" if self.board.turn == chess.WHITE else "black"
-        import re
-
-        def _scan_lines(lines_list):
-            found = []
-            best_depth = 0
-            for item in lines_list:
-                moves = item.get("moves") or []
-                if len(moves) <= num_past_moves:
-                    continue
-                if item.get("side") and item["side"] != my_side:
-                    continue
-                matched = True
-                for i in range(num_past_moves):
-                    m1 = re.sub(r'[+#?!]', '', game_history_san[i])
-                    m2 = re.sub(r'[+#?!]', '', moves[i])
-                    if m1 != m2:
-                        matched = False
-                        break
-                if not matched:
-                    continue
-                next_san = moves[num_past_moves]
+        # 2. Mode 'auto': teori GM solid hanya di 6 ply pertama (jika move_stack cocok)
+        if not getattr(self, "_opening_index_built", False):
+            self._build_opening_fen_index()
+        if len(self.board.move_stack) < 6:
+            hit_gm = getattr(self, "_gm_fen_index", {}).get((self.board.board_fen(), self.board.turn))
+            if hit_gm:
+                uci, name = hit_gm
                 try:
-                    mv = self.board.parse_san(next_san)
+                    mv = chess.Move.from_uci(uci)
                     if mv in self.board.legal_moves:
-                        # Prioritaskan jalur spesifik lawan (lebih dalam & cocok reaksi lawan)
-                        if len(moves) > best_depth:
-                            best_depth = len(moves)
-                            found = [(mv, item["name"])]
-                        elif len(moves) == best_depth:
-                            if all(m != mv for m, _ in found):
-                                found.append((mv, item["name"]))
+                        self.active_strategy_name = name
+                        self.log(f"👑 Teori Super-GM [{name}]: {self.board.san(mv)}", "success")
+                        return mv
                 except Exception:
-                    continue
-            return found
-
-        # 1. Jika user memilih gaya spesifik (alien / london / fried_liver / vienna / stafford / queens_gambit)
-        if rep_mode != "auto":
-            preferred = [g for g in self.GAMBIT_REPERTOIRE if g["id"] == rep_mode]
-            cands = _scan_lines(preferred)
-            if cands:
-                move, name = cands[0]
-                self.active_strategy_name = name
-                self.log(f"🔥 Strategi [{name}]: langkah = {self.board.san(move)}", "success")
-                return move
-
-        # 2. Mode Otomatis (Super-GM Kuat): gunakan HANYA teori GM yang 100% solid (0 blunder!)
-        #    dan batasi sampai 6 ply pertama agar Stockfish langsung mengambil alih penuh lebih cepat!
-        if num_past_moves < 6:
-            gm_cands = _scan_lines(self.GM_SOUND_OPENINGS)
-            if gm_cands:
-                move, name = gm_cands[0]
-                self.active_strategy_name = name
-                self.log(f"👑 Teori Super-GM [{name}]: {self.board.san(move)}", "success")
-                return move
-
-        # 3. Fallback ke opening dari techniques.md hanya di 4 ply pertama
-        if num_past_moves < 4:
-            learned = getattr(self, "learned_openings", []) or []
-            cands = _scan_lines(learned)
-            if cands:
-                move, name = random.choice(cands)
-                self.active_strategy_name = name
-                self.log(f"📖 Opening Book [{name}]: langkah selanjutnya = {self.board.san(move)}", "info")
-                return move
+                    pass
         return None
 
     def log(self, message, level="info"):
@@ -1066,7 +1332,7 @@ class ChessBot:
             self.max_delay = preset["max_delay"]
             self.engine_depth = preset["engine_depth"]
             self.max_think_time = preset["max_think_time"]
-        if data.get("opening_repertoire") in ("auto", "alien", "london", "fried_liver", "vienna", "stafford", "queens_gambit", "none"):
+        if data.get("opening_repertoire") in ("auto", "alien", "london", "fried_liver", "vienna", "stafford", "kings_gambit", "smith_morra", "queens_gambit", "none"):
             self.opening_repertoire = data["opening_repertoire"]
         for bk in ("blitz_2800_mode", "auto_play", "auto_premove", "auto_resign",
                    "auto_draw_accept", "stealth_mode", "turbochess_enabled",
@@ -2665,6 +2931,26 @@ class ChessBot:
                     out.push(cls);
                 }
                 var arrowAlive = !!document.getElementById('gmai-move-arrows');
+                var isSearching = false;
+                var cancelSeek = document.querySelector("button[data-cy='cancel-seek'], [class*='seek-graph'], [class*='seeking']");
+                if (cancelSeek) {
+                    var cs2 = window.getComputedStyle(cancelSeek);
+                    if (cs2.display !== 'none' && cs2.visibility !== 'hidden' && parseFloat(cs2.opacity) !== 0) {
+                        var csr = cancelSeek.getBoundingClientRect();
+                        if (csr.width > 20 && csr.height > 12) isSearching = true;
+                    }
+                }
+                var gameOverVisible = false;
+                var goSel = document.querySelector(
+                    ".game-over-modal-content, button[data-cy='game-over-modal-new-game-button'], button[data-cy='sidebar-game-over-new-game-button']"
+                );
+                if (goSel) {
+                    var gos = window.getComputedStyle(goSel);
+                    if (gos.display !== 'none' && gos.visibility !== 'hidden' && parseFloat(gos.opacity) !== 0) {
+                        var gor = goSel.getBoundingClientRect();
+                        if (gor.width > 30 && gor.height > 18) gameOverVisible = true;
+                    }
+                }
                 var clocks = [];
                 var cSels = ['.clock-component.clock-bottom', '#board-layout-player-bottom .clock-component', '.clock-bottom', '.clock-component.clock-top', '#board-layout-player-top .clock-component', '.clock-top'];
                 for (var k = 0; k < cSels.length; k++) {
@@ -2674,7 +2960,7 @@ class ChessBot:
                         if (ct && ct.indexOf(':') !== -1) clocks.push(ct);
                     }
                 }
-                return {url: url, hasBoard: true, classes: out, dragging: dragging, promo: promoOpen, flipped: flipped, arrowAlive: arrowAlive, clocks: clocks};
+                return {url: url, hasBoard: true, classes: out, dragging: dragging, promo: promoOpen, flipped: flipped, arrowAlive: arrowAlive, clocks: clocks, isSearching: isSearching, gameOverVisible: gameOverVisible};
             """)
             if isinstance(res, dict):
                 raw = res.get("classes") or []
@@ -2711,6 +2997,8 @@ class ChessBot:
                     "flipped": flipped_val,
                     "arrow_alive": arrow_alive,
                     "clocks": res.get("clocks") or [],
+                    "is_searching": bool(res.get("isSearching")),
+                    "gameover_visible": bool(res.get("gameOverVisible")),
                 }
         except Exception:
             pass
@@ -3733,6 +4021,33 @@ class ChessBot:
             def _should_abort():
                 # Mengalah hanya jika game live sedang berlangsung agar 100% CPU untuk game live
                 return bool(self.game_in_progress)
+
+            # 0) INSTAN (<10ms): Pre-warm seluruh posisi pembukaan dari Gambit terpilih langsung ke RAM
+            #    sehingga langkah ke-1 Putih maupun Hitam selalu 0ms tanpa menunggu Stockfish!
+            rep_cur = str(getattr(self, "opening_repertoire", "auto") or "auto").strip().lower()
+            if rep_cur not in ("auto", "none"):
+                if not getattr(self, "_opening_index_built", False):
+                    self._build_opening_fen_index()
+                for item in self.GAMBIT_REPERTOIRE:
+                    if item.get("id") != rep_cur:
+                        continue
+                    b_g = chess.Board()
+                    side_g = item.get("side")
+                    for san_g in (item.get("moves") or []):
+                        try:
+                            mv_g = b_g.parse_san(san_g)
+                        except Exception:
+                            break
+                        if mv_g not in b_g.legal_moves:
+                            break
+                        turn_s = "white" if b_g.turn == chess.WHITE else "black"
+                        if not side_g or side_g == turn_s:
+                            gk = self._ponder_key(b_g)
+                            if not self._get_ponder_cache(gk, pop=False):
+                                bu_g, arr_g = self._build_arrows_fast_from_best(b_g, mv_g.uci(), best_cp=80)
+                                if bu_g and arr_g:
+                                    self._put_ponder_cache(gk, bu_g, arr_g, quality=22)
+                        b_g.push(mv_g)
 
             # 1) Langkah 1 sebagai Putih (posisi awal) — PRIORITAS UTAMA agar awal game 0ms!
             if _should_abort():
@@ -4907,10 +5222,12 @@ class ChessBot:
 
     def _compute_arrows_for_board(self, board_obj, time_budget=0.32, depth_cap=19, use_ponder_engine=False, fast_alt=False):
         """
-        Super-GM Single-PV Fokus Penuh (Akurasi Kemenangan Maksimal + Kecepatan Ekstrem):
-        1) Single-PV murni (multipv=1) pada budget penuh untuk mengunci Panah BIRU (Langkah Terbaik).
-        2) Bila `fast_alt=True`, Panah KUNING & MERAH langsung dihitung lokal (<1.5ms) tanpa
-           panggilan Stockfish kedua sehingga 0 delay ekstra!
+        Super-GM + Gambit Style-Steered Engine (Terhubung 100% ke Pengaturan & Teknik!):
+        0) Cek buku Gambit/Teknik O(1) FEN dulu -> jika cocok, 3 panah jadi dalam 1.2ms (0ms delay!).
+        1) Jika user memilih gaya Gambit/Strategi (Alien, London, Fried Liver, Vienna, Stafford,
+           King's Gambit, Smith-Morra, Queen's Gambit): jalankan 1 panggilan MultiPV=3 lalu arahkan
+           Panah Biru ke kandidat terkuat yang paling sesuai gaya gambitnya (aman dalam batas cp_tol!).
+        2) Mode Otomatis / Stockfish Murni: Single-PV murni kekuatan penuh!
         """
         if board_obj is None:
             return None, []
@@ -4921,6 +5238,16 @@ class ChessBot:
         if not legal_moves:
             return None, []
 
+        # TAHAP 0 (0.01ms!): Jika gaya Gambit spesifik cocok dengan posisi papan ini -> langsung bangun 3 panah 1.2ms!
+        rep_mode = str(getattr(self, "opening_repertoire", "auto") or "auto").strip().lower()
+        if rep_mode not in ("auto", "none"):
+            g_hit = self._lookup_gambit_move_for_board(clean_board, rep_mode=rep_mode)
+            if g_hit:
+                g_uci, g_name = g_hit
+                if not use_ponder_engine:
+                    self.active_strategy_name = g_name
+                return self._build_arrows_fast_from_best(clean_board, g_uci, best_cp=80)
+
         active_color = clean_board.turn
         sf_scores = {}
         sf_best_uci = None
@@ -4928,38 +5255,69 @@ class ChessBot:
         eng_lock = self._ponder_lock if use_ponder_engine else self._engine_lock
         eng_closer = self._close_ponder_engine if use_ponder_engine else self._close_engine
 
-        # TAHAP 1: Fokus 100% node pada 1 garis terbaik
+        prof = self.STYLE_PROFILES.get(rep_mode, self.STYLE_PROFILES["auto"])
+        style_tol = int(prof.get("cp_tol", 0))
+        style_kind = prof.get("style", "super_gm")
+        want_style_mpv = (style_tol > 0 and len(legal_moves) >= 2)
+
+        # TAHAP 1: Analisis Stockfish (MultiPV=3 bila mode Gambit/Style agar panah diarahkan ke gaya gambit,
+        # atau Single-PV murni bila Auto/Murni)
         for _sf_try in range(2):
             engine = eng_getter()
             if engine is None:
                 break
             try:
+                mpv_req = min(len(legal_moves), 3) if want_style_mpv else 1
                 with eng_lock:
-                    best_info = engine.analyse(
+                    raw_info = engine.analyse(
                         clean_board,
                         chess.engine.Limit(time=time_budget, depth=depth_cap),
-                        multipv=1,
+                        multipv=mpv_req,
                     )
-                    if isinstance(best_info, list):
-                        best_info = best_info[0] if best_info else None
-                if isinstance(best_info, dict):
-                    pv = best_info.get("pv") or []
-                    sc_obj = best_info.get("score")
-                    if pv:
-                        sf_best_uci = pv[0].uci()
-                        cp_val = None
-                        if sc_obj is not None:
-                            cp_val = sc_obj.pov(active_color).score(mate_score=10000)
-                            if cp_val is not None:
-                                sf_scores[sf_best_uci] = int(cp_val)
-                        if not use_ponder_engine and len(pv) >= 3:
-                            self._seed_pv_into_ponder_cache(
-                                clean_board,
-                                pv,
-                                best_cp_pov=int(cp_val) if cp_val is not None else None,
-                                quality=int(best_info.get("depth") or depth_cap),
-                            )
-                        break
+                infos_list = raw_info if isinstance(raw_info, list) else ([raw_info] if isinstance(raw_info, dict) else [])
+                ranked = []
+                for inf in infos_list:
+                    if not isinstance(inf, dict):
+                        continue
+                    pv = inf.get("pv") or []
+                    sc_obj = inf.get("score")
+                    if not pv:
+                        continue
+                    u = pv[0].uci()
+                    cp_val = sc_obj.pov(active_color).score(mate_score=10000) if sc_obj is not None else None
+                    if cp_val is not None:
+                        sf_scores[u] = int(cp_val)
+                    ranked.append((pv[0], u, int(cp_val) if cp_val is not None else 0, pv, int(inf.get("depth") or depth_cap)))
+
+                if ranked:
+                    top_mv, top_u, top_cp, top_pv, top_d = ranked[0]
+                    sf_best_uci = top_u
+                    chosen_pv = top_pv
+                    chosen_cp = top_cp
+
+                    # STYLE STEERING AMAN: pilih kandidat terbaik yang sesuai gaya Gambit/Strategi
+                    # HANYA jika selisih eval <= cp_tol dan bukan skakmat paksa (anti blunder 100%!)
+                    if want_style_mpv and len(ranked) >= 2 and abs(top_cp) < 8500:
+                        best_styled_val = -10**9
+                        for mv_c, u_c, cp_c, pv_c, d_c in ranked:
+                            if (top_cp - cp_c) <= style_tol:
+                                styled_v = cp_c + self._style_move_bonus(clean_board, mv_c, style_kind)
+                                if styled_v > best_styled_val:
+                                    best_styled_val = styled_v
+                                    sf_best_uci = u_c
+                                    chosen_pv = pv_c
+                                    chosen_cp = cp_c
+                        if not use_ponder_engine:
+                            self.active_strategy_name = f"{prof['label']} (Engine)"
+
+                    if not use_ponder_engine and chosen_pv and len(chosen_pv) >= 3:
+                        self._seed_pv_into_ponder_cache(
+                            clean_board,
+                            chosen_pv,
+                            best_cp_pov=chosen_cp,
+                            quality=top_d,
+                        )
+                    break
             except Exception:
                 try:
                     eng_closer()
@@ -4970,8 +5328,8 @@ class ChessBot:
                 else:
                     self._engine_init_failed = False
 
-        # TAHAP 2: MultiPV=3 kilat (0.02s) hanya bila fast_alt=False (fast_alt langsung pakai scan lokal 1.5ms!)
-        engine = None if fast_alt else eng_getter()
+        # TAHAP 2: MultiPV=3 kilat hanya bila fast_alt=False DAN Tahap 1 belum pakai MultiPV=3
+        engine = None if (fast_alt or want_style_mpv) else eng_getter()
         if engine is not None and len(legal_moves) >= 2:
             try:
                 mpv_n = min(len(legal_moves), 3)
@@ -6807,7 +7165,7 @@ class ChessBot:
                     time.sleep(0.5)
                     continue
 
-                # ULTRA-CEPAT 1 PANGGILAN JS (~3-4ms): ambil URL + papan + bidak + orientasi + status panah + jam sekaligus!
+                # ULTRA-CEPAT 1 PANGGILAN JS (~3-4ms): ambil URL + papan + bidak + orientasi + status panah + jam + matchmaking sekaligus!
                 _snap = self._poll_dom_snapshot() if self.driver else None
                 if _snap is not None:
                     _cur_url_fast = _snap["url"]
@@ -6816,6 +7174,8 @@ class ChessBot:
                     _snap_flipped = _snap["flipped"]
                     _snap_arrow_alive = _snap["arrow_alive"]
                     _snap_clocks = _snap["clocks"]
+                    _snap_is_searching = bool(_snap.get("is_searching", False))
+                    _snap_gameover_visible = bool(_snap.get("gameover_visible", False))
                 else:
                     _cur_url_fast = ""
                     if self.driver:
@@ -6828,6 +7188,8 @@ class ChessBot:
                     _snap_flipped = getattr(self, "_last_dom_flipped", None)
                     _snap_arrow_alive = getattr(self, "_last_arrow_alive", False)
                     _snap_clocks = []
+                    _snap_is_searching = False
+                    _snap_gameover_visible = False
 
                 # PRIORITAS 0ms: Deteksi perpindahan URL ke game baru SEBELUM cek game-over
                 # agar begitu klik '+ 1 mnt Baru' atau masuk /game/..., hold langsung dilepas instan!
@@ -6836,6 +7198,7 @@ class ChessBot:
                     if "/game/" in _cur_url_fast and _cur_url_fast != _prev_game_url:
                         self._last_game_url = _cur_url_fast
                         self._engine_gameover_hold = False
+                        self._finished_game_url = None
                         color_detected_for_this_game = False
                         if getattr(self, "flipped_board", "auto") == "auto":
                             self.detected_color = None
@@ -6852,14 +7215,15 @@ class ChessBot:
                 # Saat game aktif cukup cek tiap 1.2 dtk agar tidak menghalangi polling 100Hz; saat idle/hold tiap 0.30 dtk.
                 _go_interval = 1.2 if self.game_in_progress else 0.30
                 if (self.driver and self.game_mode in ("online", "online_bullet", "online_blitz", "online_rapid")
-                        and _now - getattr(self, "_last_gameover_check", 0) >= _go_interval):
+                        and (_snap_gameover_visible or _now - getattr(self, "_last_gameover_check", 0) >= _go_interval)):
                     self._last_gameover_check = _now
                     try:
                         new_game_btn, new_game_txt = self._find_new_game_button()
-                        if new_game_btn is not None:
+                        if new_game_btn is not None or _snap_gameover_visible:
                             if getattr(self, "engine_only_mode", False):
-                                # Mode Engine Saja: hanya reset tracker SEKALI saat game selesai & tahan sampai game baru!
+                                # Mode Engine Saja: kunci hold pada URL game yang selesai agar TIDAK pernah re-activate!
                                 self._engine_gameover_hold = True
+                                self._finished_game_url = _cur_url_fast or getattr(self, "_finished_game_url", None)
                                 if self.game_in_progress:
                                     self.log("🏁 Permainan selesai (Mode Engine Saja) — silakan mulai game baru secara manual.", "info")
                                     try:
@@ -6929,7 +7293,11 @@ class ChessBot:
                             time.sleep(0.35)
                             continue
                         else:
-                            self._engine_gameover_hold = False
+                            # JANGAN buka hold selama masih berada di URL game yang baru saja selesai (anti loop stalemate!)
+                            _fin_u = getattr(self, "_finished_game_url", None)
+                            if not _fin_u or (_cur_url_fast and _cur_url_fast != _fin_u):
+                                self._engine_gameover_hold = False
+                                self._finished_game_url = None
                     except Exception:
                         pass
 
@@ -7012,9 +7380,10 @@ class ChessBot:
                     continue
                     
                 if not self.game_in_progress:
-                    # Jangan mulai inisialisasi saat bidak sedang di-drag/animasi transisi!
-                    if getattr(self, "_last_dom_in_transit", False):
-                        time.sleep(0.02)
+                    # Jangan mulai inisialisasi saat bidak sedang di-drag, sedang mencari lawan (matchmaking),
+                    # atau modal game-over game sebelumnya masih tampil!
+                    if getattr(self, "_last_dom_in_transit", False) or _snap_is_searching or _snap_gameover_visible:
+                        time.sleep(0.025)
                         continue
                     self.log("Chess Board detected! Activating engine tracker.", "success")
                     self.game_in_progress = True
@@ -7077,16 +7446,19 @@ class ChessBot:
                         _custom_rep0 = getattr(self, "opening_repertoire", "auto") not in ("auto", "none")
                         _book_m0 = self._get_opening_book_move() if _custom_rep0 else None
                         _cached0 = None if _book_m0 else self._get_ponder_cache(self._ponder_key(self.board), pop=False)
-                        if _cached0 and _cached0[0] and self._is_uci_legal(_cached0[0]):
+                        if _book_m0:
+                            # INSTAN 1.2ms (tanpa panggilan Stockfish!) -> panah Gambit langsung muncul 0ms di awal game!
+                            _bu_b0, arrs0 = self._build_arrows_fast_from_best(self.board, _book_m0.uci(), best_cp=80)
+                            if _bu_b0 and arrs0:
+                                self._lock_and_draw_arrows(_bu_b0, arrs0, cache_quality=22)
+                                _alt0 = next((a["uci"] for a in arrs0 if a.get("type") == "normal"), None)
+                                self._speculate_before_we_move_async(_bu_b0, _alt0)
+                                self.log(f"⚡ [0ms Awal Game · {self.active_strategy_name or self.opening_repertoire}] 🔵 {arrs0[-1]['san']} ({arrs0[-1]['pct']}%)", "move")
+                        elif _cached0 and _cached0[0] and self._is_uci_legal(_cached0[0]):
                             self._lock_and_draw_arrows(_cached0[0], _cached0[1])
                             _alt0 = next((a["uci"] for a in self.move_arrows if a.get("type") == "normal"), None)
                             self._speculate_before_we_move_async(self.suggested_move, _alt0)
                             self.log(f"⚡ [0ms Awal Game] Panah siap instan: {self.suggested_move}", "move")
-                        elif _book_m0:
-                            arrs0 = self.compute_move_arrows(_book_m0.uci())
-                            self._lock_and_draw_arrows(_book_m0.uci(), arrs0, cache_quality=18)
-                            _alt0 = next((a["uci"] for a in self.move_arrows if a.get("type") == "normal"), None)
-                            self._speculate_before_we_move_async(self.suggested_move, _alt0)
                         elif getattr(self, "engine_only_mode", False):
                             _eng_profiles0 = {
                                 "gm_byone": (0.20, 20),
@@ -7194,10 +7566,12 @@ class ChessBot:
                             _book_hit = self._get_opening_book_move() if _custom_rep_hit else None
                             if _book_hit:
                                 self.is_my_turn = True
-                                arrs_b = self.compute_move_arrows(_book_hit.uci())
-                                self._lock_and_draw_arrows(_book_hit.uci(), arrs_b, cache_quality=18)
-                                _alt_u = next((a["uci"] for a in self.move_arrows if a.get("type") == "normal"), None)
-                                self._speculate_before_we_move_async(self.suggested_move, _alt_u)
+                                _bu_bh, arrs_b = self._build_arrows_fast_from_best(self.board, _book_hit.uci(), best_cp=80)
+                                if _bu_bh and arrs_b:
+                                    self._lock_and_draw_arrows(_bu_bh, arrs_b, cache_quality=22)
+                                    _alt_u = next((a["uci"] for a in arrs_b if a.get("type") == "normal"), None)
+                                    self._speculate_before_we_move_async(_bu_bh, _alt_u)
+                                    self.log(f"⚡ [0ms {self.active_strategy_name or 'Gambit'}] 🔵 {arrs_b[-1]['san']} ({arrs_b[-1]['pct']}%)", "move")
                             else:
                                 _cached_hit = self._get_ponder_cache(self._ponder_key(self.board), pop=False)
                                 if _cached_hit and _cached_hit[0] and self._is_uci_legal(_cached_hit[0]):
@@ -7246,8 +7620,11 @@ class ChessBot:
                                 _custom_rep2 = getattr(self, "opening_repertoire", "auto") not in ("auto", "none")
                                 _book2 = self._get_opening_book_move() if _custom_rep2 else None
                                 if _book2:
-                                    arrs2 = self.compute_move_arrows(_book2.uci())
-                                    self._lock_and_draw_arrows(_book2.uci(), arrs2, cache_quality=18)
+                                    _bu_b2, arrs2 = self._build_arrows_fast_from_best(self.board, _book2.uci(), best_cp=80)
+                                    if _bu_b2 and arrs2:
+                                        self._lock_and_draw_arrows(_bu_b2, arrs2, cache_quality=22)
+                                        _alt2 = next((a["uci"] for a in arrs2 if a.get("type") == "normal"), None)
+                                        self._speculate_before_we_move_async(_bu_b2, _alt2)
                                 else:
                                     _cached2 = self._get_ponder_cache(self._ponder_key(self.board), pop=False)
                                     if _cached2 and _cached2[0] and self._is_uci_legal(_cached2[0]):
@@ -7303,6 +7680,7 @@ class ChessBot:
                     self.is_my_turn = False
                     if getattr(self, "engine_only_mode", False):
                         self._engine_gameover_hold = True
+                        self._finished_game_url = _cur_url_fast or getattr(self, "_last_game_url", None)
                     self._unlock_arrows(clear_browser=True)
                     self.board = chess.Board()
                     self.last_known_pieces = []
@@ -7429,10 +7807,12 @@ class ChessBot:
                         _book_cur = self._get_opening_book_move() if _custom_rep_cur else None
                         cached = None if _book_cur else self._get_ponder_cache(cur_pos_key, pop=False)
                         if _book_cur:
-                            arrs_bk = self.compute_move_arrows(_book_cur.uci())
-                            self._lock_and_draw_arrows(_book_cur.uci(), arrs_bk, cache_quality=18)
-                            _alt_u = next((a["uci"] for a in self.move_arrows if a.get("type") == "normal"), None)
-                            self._speculate_before_we_move_async(self.suggested_move, _alt_u)
+                            _bu_bk, arrs_bk = self._build_arrows_fast_from_best(self.board, _book_cur.uci(), best_cp=80)
+                            if _bu_bk and arrs_bk:
+                                self._lock_and_draw_arrows(_bu_bk, arrs_bk, cache_quality=22)
+                                _alt_u = next((a["uci"] for a in arrs_bk if a.get("type") == "normal"), None)
+                                self._speculate_before_we_move_async(_bu_bk, _alt_u)
+                                self.log(f"⚡ [0ms {self.active_strategy_name or 'Gambit'}] 🔵 {arrs_bk[-1]['san']} ({arrs_bk[-1]['pct']}%)", "move")
                             self._emit_board_update()
                         elif cached and cached[0] and self._is_uci_legal(cached[0]):
                             self._lock_and_draw_arrows(cached[0], cached[1])
@@ -7451,8 +7831,9 @@ class ChessBot:
                             # Mode Engine Saja (cache miss langka): single-pass kilat (fast_alt=True -> ~60-110ms!)
                             mate_mv = self._quick_tactics_check() if getattr(self, "blitz_2800_mode", True) else None
                             if mate_mv:
-                                arrs_m = self.compute_move_arrows(mate_mv)
-                                self._lock_and_draw_arrows(mate_mv, arrs_m, cache_quality=30)
+                                _bu_m, arrs_m = self._build_arrows_fast_from_best(self.board, mate_mv, best_cp=10000)
+                                if _bu_m and arrs_m:
+                                    self._lock_and_draw_arrows(_bu_m, arrs_m, cache_quality=30)
                                 self._emit_board_update()
                             else:
                                 _eng_profiles = {

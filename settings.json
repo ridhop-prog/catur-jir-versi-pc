@@ -3,7 +3,7 @@
   "time_control": "5",
   "color": "auto",
   "speed_mode": "fast",
-  "opening_repertoire": "auto",
+  "opening_repertoire": "alien",
   "target_elo": 0,
   "blitz_2800_mode": true,
   "auto_play": false,
