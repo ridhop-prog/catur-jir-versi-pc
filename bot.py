@@ -3045,16 +3045,11 @@ class ChessBot:
             }[piece_type_char]
             new_board.set_piece_at(square, chess.Piece(piece_type, color))
 
-        # Posisi awal persis -> Putih jalan.
+        # Posisi awal persis -> Putih jalan (pakai chess.Board() langsung agar castling_rights = BB_CORNERS valid!).
         # Jika 32 bidak tapi BUKAN posisi awal, cek apakah Putih sudah melangkah 1 langkah pertama
         # (mis. 1. e4 / 1. d4 / 1. Nf3) agar bot Hitam tidak diam menunggu sampai game batal!
         if new_board.board_fen() == chess.STARTING_BOARD_FEN:
-            new_board.turn = chess.WHITE
-            new_board.castling_rights = chess.BB_ALL
-            new_board.ep_square = None
-            new_board.halfmove_clock = 0
-            new_board.fullmove_number = 1
-            return new_board
+            return chess.Board()
         elif len(dom_pieces) == 32:
             # Cek apakah cocok dengan tepat 1 langkah Putih dari posisi awal
             try:
@@ -3088,7 +3083,7 @@ class ChessBot:
             if new_board.piece_at(chess.A8) == chess.Piece(chess.ROOK, chess.BLACK):
                 positional |= chess.BB_A8
         try:
-            old_bb = old.castling_rights if hasattr(old, "castling_rights") else chess.BB_ALL
+            old_bb = old.castling_rights if hasattr(old, "castling_rights") else chess.BB_CORNERS
             new_board.castling_rights = old_bb & positional
         except Exception:
             new_board.castling_rights = positional
@@ -3498,6 +3493,11 @@ class ChessBot:
                     self._ponder_cache = {}
             else:
                 self._ponder_cache = {}
+            self._opening_prewarmed = False
+            try:
+                threading.Thread(target=self._prewarm_ponder_opening_cache, daemon=True).start()
+            except Exception:
+                pass
 
     def _put_ponder_cache(self, cache_key, best_uci, arrows, quality=10):
         """Simpan hasil prediksi ke cache (hanya timpa jika kualitas/depth >= cache sebelumnya)."""
@@ -3569,33 +3569,34 @@ class ChessBot:
     def _prewarm_ponder_opening_cache(self):
         """
         Pre-warm Stockfish ke-2 + isi cache pembukaan standar (Langkah 1 Putih, balasan Hitam ke
-        8 pembukaan terpopuler Putih, dan balasan Putih ke 6 respon terpopuler 1.e4 & 1.d4) di
+        10 pembukaan terpopuler Putih, dan balasan Putih ke 10 respon terpopuler 1.e4 & 1.d4) di
         background saat aplikasi / Chrome sedang dibuka — sehingga bahkan sebelum langkah 1 jalan,
         3 panah sudah siap 0 ms di RAM!
         """
+        if getattr(self, "_opening_prewarmed", False) or getattr(self, "_opening_prewarming", False):
+            return
+        self._opening_prewarming = True
+        completed = False
         try:
             p_eng = self._get_ponder_engine()
             if p_eng is None:
                 return
-            if getattr(self, "_opening_prewarmed", False):
-                return
-            self._opening_prewarmed = True
-            start_gen = getattr(self, "_ponder_gen", 0)
 
             def _should_abort():
-                # Segera mengalah jika permainan asli sudah aktif agar 100% CPU untuk game live
-                return bool(self.game_in_progress) or getattr(self, "_ponder_gen", 0) != start_gen
+                # Mengalah hanya jika game live sedang berlangsung agar 100% CPU untuk game live
+                return bool(self.game_in_progress)
 
-            # 1) Langkah 1 sebagai Putih (posisi awal)
+            # 1) Langkah 1 sebagai Putih (posisi awal) — PRIORITAS UTAMA agar awal game 0ms!
             if _should_abort():
                 return
             root = chess.Board()
-            bu0, arr0 = self._compute_arrows_for_board(root, time_budget=0.14, depth_cap=16, use_ponder_engine=True)
-            if bu0 and arr0:
-                self._put_ponder_cache(self._ponder_key(root), bu0, arr0, quality=16)
+            if not self._get_ponder_cache(self._ponder_key(root), pop=False):
+                bu0, arr0 = self._compute_arrows_for_board(root, time_budget=0.14, depth_cap=16, use_ponder_engine=True)
+                if bu0 and arr0:
+                    self._put_ponder_cache(self._ponder_key(root), bu0, arr0, quality=16)
 
-            # 2) Langkah 1 sebagai Hitam melawan 8 pembukaan terpopuler Putih
-            for w_uci in ("e2e4", "d2d4", "g1f3", "c2c4", "e2e3", "g2g3", "b2b3", "f2f4"):
+            # 2) Langkah 1 sebagai Hitam melawan 10 pembukaan terpopuler Putih
+            for w_uci in ("e2e4", "d2d4", "g1f3", "c2c4", "e2e3", "g2g3", "b2b3", "f2f4", "b1c3", "d2d3"):
                 if _should_abort():
                     return
                 b = chess.Board()
@@ -3606,7 +3607,9 @@ class ChessBot:
                     b.push(m)
                 except Exception:
                     continue
-                bu, arrs = self._compute_arrows_for_board(b, time_budget=0.10, depth_cap=15, use_ponder_engine=True)
+                if self._get_ponder_cache(self._ponder_key(b), pop=False):
+                    continue
+                bu, arrs = self._compute_arrows_for_board(b, time_budget=0.09, depth_cap=15, use_ponder_engine=True)
                 if bu and arrs:
                     self._put_ponder_cache(self._ponder_key(b), bu, arrs, quality=15)
 
@@ -3625,11 +3628,18 @@ class ChessBot:
                     b.push(chess.Move.from_uci(u2))
                 except Exception:
                     continue
-                bu, arrs = self._compute_arrows_for_board(b, time_budget=0.09, depth_cap=15, use_ponder_engine=True)
+                if self._get_ponder_cache(self._ponder_key(b), pop=False):
+                    continue
+                bu, arrs = self._compute_arrows_for_board(b, time_budget=0.08, depth_cap=15, use_ponder_engine=True)
                 if bu and arrs:
                     self._put_ponder_cache(self._ponder_key(b), bu, arrs, quality=15)
+            completed = True
         except Exception:
             pass
+        finally:
+            self._opening_prewarming = False
+            if completed:
+                self._opening_prewarmed = True
 
     def _is_uci_legal(self, move_uci):
         """Validasi UCI ada di legal_moves (termasuk promosi)."""
@@ -4282,7 +4292,7 @@ class ChessBot:
         if not legal_moves:
             return self._local_evaluate(board), []
             
-        legal_moves.sort(key=lambda m: (board.is_capture(m), m.promotion), reverse=True)
+        legal_moves.sort(key=lambda m: (board.is_capture(m), m.promotion or 0), reverse=True)
         
         best_path = []
         if maximizing_player:
@@ -4324,7 +4334,7 @@ class ChessBot:
         if not legal_moves:
             return []
             
-        legal_moves.sort(key=lambda m: (self.board.is_capture(m), m.promotion), reverse=True)
+        legal_moves.sort(key=lambda m: (self.board.is_capture(m), m.promotion or 0), reverse=True)
         
         paths = []
         active_color = self.board.turn
@@ -5915,35 +5925,40 @@ class ChessBot:
     def _detect_game_time_control(self):
         """
         Deteksi otomatis kontrol waktu (1 mnt, 2 mnt, 3 mnt, 5 mnt, 10 mnt, dst.)
-        dari jam papan Chess.com di setiap awal game baru, lalu sesuaikan tempo otomatis.
+        dari jam papan Chess.com dalam 1 panggilan JS (~1ms, tanpa delay!).
         """
         if not self.driver:
             return None
 
         found_times = []
-        my_t = self._get_my_remaining_time()
-        if my_t is not None and my_t > 0:
-            found_times.append(my_t)
+        try:
+            raw_clocks = self.driver.execute_script(r"""
+                var sels = [
+                    '.clock-component.clock-bottom', '#board-layout-player-bottom .clock-component',
+                    '.clock-bottom', '.clock-component.clock-top',
+                    '#board-layout-player-top .clock-component', '.clock-top'
+                ];
+                var out = [];
+                for (var i = 0; i < sels.length; i++) {
+                    var el = document.querySelector(sels[i]);
+                    if (el) {
+                        var t = (el.innerText || el.textContent || '').trim();
+                        if (t && t.indexOf(':') !== -1) out.push(t);
+                    }
+                }
+                return out;
+            """)
+            for txt in (raw_clocks or []):
+                parsed = self._parse_time_string(txt)
+                if parsed is not None and parsed > 0:
+                    found_times.append(parsed)
+        except Exception:
+            pass
 
-        # Cek juga jam lawan (atas) agar jika jam kita sudah berkurang sedikit tetap akurat
-        opp_selectors = [
-            ".clock-component.clock-top",
-            "#board-layout-player-top .clock-component",
-            ".clock-top",
-            "div[class*='clock-top']",
-        ]
-        for selector in opp_selectors:
-            try:
-                el = self.driver.find_element(By.CSS_SELECTOR, selector)
-                if el and el.is_displayed():
-                    text = el.text.strip()
-                    if text:
-                        parsed = self._parse_time_string(text)
-                        if parsed is not None and parsed > 0:
-                            found_times.append(parsed)
-                            break
-            except Exception:
-                continue
+        if not found_times:
+            my_t = self._get_my_remaining_time()
+            if my_t is not None and my_t > 0:
+                found_times.append(my_t)
 
         if not found_times:
             return None
@@ -6584,9 +6599,33 @@ class ChessBot:
                     time.sleep(1)
                     continue
 
+                # PRIORITAS 0ms: Deteksi perpindahan URL ke game baru SEBELUM cek game-over
+                # agar begitu klik '+ 1 mnt Baru' atau masuk /game/..., hold langsung dilepas instan!
+                _cur_url_fast = ""
+                if self.driver:
+                    try:
+                        _cur_url_fast = (self.driver.current_url or "").split("?")[0].rstrip("/").lower()
+                        _prev_game_url = getattr(self, "_last_game_url", "")
+                        if "/game/" in _cur_url_fast and _cur_url_fast != _prev_game_url:
+                            self._last_game_url = _cur_url_fast
+                            self._engine_gameover_hold = False
+                            color_detected_for_this_game = False
+                            if getattr(self, "flipped_board", "auto") == "auto":
+                                self.detected_color = None
+                            if self.game_in_progress:
+                                self.log("🆕 Game baru terdeteksi dari URL — mereset warna & sinkronisasi papan...", "info")
+                                self.game_in_progress = False
+                                self.board = chess.Board()
+                                self.last_known_pieces = []
+                                self._turn_mismatch_streak = 0
+                                self._unlock_arrows(clear_browser=True)
+                                self._reset_ponder_state(clear_cache=False)
+                    except Exception:
+                        pass
+
                 # Check if game over button ('+ X mnt Baru' di kanan bawah / modal) is visible
                 if (self.driver and self.game_mode in ("online", "online_bullet", "online_blitz", "online_rapid")
-                        and _now - getattr(self, "_last_gameover_check", 0) >= 0.8):
+                        and _now - getattr(self, "_last_gameover_check", 0) >= 0.45):
                     self._last_gameover_check = _now
                     try:
                         new_game_btn, new_game_txt = self._find_new_game_button()
@@ -6613,7 +6652,7 @@ class ChessBot:
                                     if getattr(self, "flipped_board", "auto") == "auto":
                                         self.detected_color = None
                                     self._emit_board_update()
-                                time.sleep(0.5)
+                                time.sleep(0.08)
                                 continue
                             self.log(f"🏁 Permainan selesai terdeteksi (tombol '{new_game_txt or 'Permainan Baru'}')!", "warn")
                             try:
@@ -6660,7 +6699,7 @@ class ChessBot:
                                 if not self.is_running:
                                     continue
                             self._click_new_game()
-                            time.sleep(1.5)  # Wait for page/queue transition
+                            time.sleep(0.4)  # Tunggu transisi cepat ke antrean/game baru
                             continue
                         else:
                             self._engine_gameover_hold = False
@@ -6684,33 +6723,9 @@ class ChessBot:
                 # (jangan klik papan preview saat user masih mengundang teman secara manual!)
                 if self.driver and not self.game_in_progress and self.game_mode == "friend":
                     try:
-                        _uf = (self.driver.current_url or "").lower()
-                        if "/game/" not in _uf:
-                            time.sleep(0.4)
+                        if "/game/" not in _cur_url_fast:
+                            time.sleep(0.08)
                             continue
-                    except Exception:
-                        pass
-
-                # Deteksi perpindahan URL ke game baru (mis. dari lobby /play/online -> /game/12345 atau game 1 -> game 2):
-                # wajib reset warna & state papan agar warna Hitam/Putih selalu terdeteksi akurat!
-                if self.driver:
-                    try:
-                        _cur_game_url = (self.driver.current_url or "").split("?")[0].rstrip("/").lower()
-                        _prev_game_url = getattr(self, "_last_game_url", "")
-                        if "/game/" in _cur_game_url and _cur_game_url != _prev_game_url:
-                            self._last_game_url = _cur_game_url
-                            self._engine_gameover_hold = False
-                            if self.game_in_progress:
-                                self.log("🆕 Game baru terdeteksi dari URL — mereset warna & sinkronisasi papan...", "info")
-                                self.game_in_progress = False
-                                self.board = chess.Board()
-                                self.last_known_pieces = []
-                                self._turn_mismatch_streak = 0
-                                self._unlock_arrows(clear_browser=True)
-                                self._reset_ponder_state(clear_cache=False)
-                                color_detected_for_this_game = False
-                                if getattr(self, "flipped_board", "auto") == "auto":
-                                    self.detected_color = None
                     except Exception:
                         pass
 
@@ -6719,30 +6734,30 @@ class ChessBot:
                 if (self.driver and not self.game_in_progress
                         and self.game_mode in ("online", "online_bullet", "online_blitz", "online_rapid")):
                     try:
-                        _u = (self.driver.current_url or "").lower()
-                        if ("/play/online" in _u or _u.rstrip("/").endswith("/play")) and "/game/" not in _u:
-                            _has_lobby_play = self.driver.execute_script(r"""
-                                var btns = document.querySelectorAll('button');
-                                for (var i = 0; i < btns.length; i++) {
-                                    var b = btns[i];
-                                    if (b.closest('nav, [class*="nav-menu"], [class*="sidebar-nav"]')) continue;
-                                    var st = window.getComputedStyle(b);
-                                    if (st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity) === 0) continue;
-                                    var t = (b.innerText || '').replace(/\s+/g, ' ').trim().toLowerCase();
-                                    if (t === 'mulai permainan' || t === 'play' || t.indexOf('mulai permainan') !== -1) {
-                                        var r = b.getBoundingClientRect();
-                                        if (r.width > 80 && r.height > 26 && r.left > 220) return true;
+                        if ("/play/online" in _cur_url_fast or _cur_url_fast.endswith("/play")) and "/game/" not in _cur_url_fast:
+                            if not getattr(self, "_opening_prewarmed", False) and not getattr(self, "_opening_prewarming", False):
+                                threading.Thread(target=self._prewarm_ponder_opening_cache, daemon=True).start()
+                            if not getattr(self, "engine_only_mode", False) and _now - getattr(self, "_last_lobby_click", 0) >= 3.0:
+                                _has_lobby_play = self.driver.execute_script(r"""
+                                    var btns = document.querySelectorAll('button');
+                                    for (var i = 0; i < btns.length; i++) {
+                                        var b = btns[i];
+                                        if (b.closest('nav, [class*="nav-menu"], [class*="sidebar-nav"]')) continue;
+                                        var st = window.getComputedStyle(b);
+                                        if (st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity) === 0) continue;
+                                        var t = (b.innerText || '').replace(/\s+/g, ' ').trim().toLowerCase();
+                                        if (t === 'mulai permainan' || t === 'play' || t.indexOf('mulai permainan') !== -1) {
+                                            var r = b.getBoundingClientRect();
+                                            if (r.width > 80 && r.height > 26 && r.left > 220) return true;
+                                        }
                                     }
-                                }
-                                return false;
-                            """)
-                            if _has_lobby_play:
-                                if not getattr(self, "engine_only_mode", False):
-                                    if _now - getattr(self, "_last_lobby_click", 0) >= 3.0:
-                                        self._last_lobby_click = _now
-                                        self._setup_online_time_control()
-                            # Tetap tunggu sampai URL benar-benar masuk ke /game/... (jangan baca papan preview!)
-                            time.sleep(0.3)
+                                    return false;
+                                """)
+                                if _has_lobby_play:
+                                    self._last_lobby_click = _now
+                                    self._setup_online_time_control()
+                            # Polling 50ms agar begitu URL pindah ke /game/..., langsung terdeteksi instan tanpa delay!
+                            time.sleep(0.05)
                             continue
                     except Exception:
                         pass
@@ -6750,7 +6765,7 @@ class ChessBot:
                 # Jika Mode Engine Saja sedang menunggu user mulai game baru setelah game selesai,
                 # jangan aktifkan ulang papan game lama yang tombol '+ X mnt Baru'-nya masih tampil.
                 if getattr(self, "engine_only_mode", False) and not self.game_in_progress and getattr(self, "_engine_gameover_hold", False):
-                    time.sleep(0.35)
+                    time.sleep(0.06)
                     continue
 
                 board_el = self._get_board_element()
@@ -6767,19 +6782,19 @@ class ChessBot:
                         if getattr(self, "flipped_board", "auto") == "auto":
                             self.detected_color = None
                         self._emit_board_update()
-                    time.sleep(2)
+                    time.sleep(0.06 if "/game/" in _cur_url_fast else 0.25)
                     continue
                     
                 # Board is present! Check if game just started
                 dom_pieces = self._parse_dom_pieces()
                 if not dom_pieces:
-                    time.sleep(1)
+                    time.sleep(0.05 if "/game/" in _cur_url_fast else 0.20)
                     continue
                     
                 if not self.game_in_progress:
                     # Jangan mulai inisialisasi saat bidak sedang di-drag/animasi transisi!
                     if getattr(self, "_last_dom_in_transit", False):
-                        time.sleep(0.05)
+                        time.sleep(0.03)
                         continue
                     self.log("Chess Board detected! Activating engine tracker.", "success")
                     self.game_in_progress = True
@@ -6798,15 +6813,14 @@ class ChessBot:
                     except Exception:
                         pass
                     
-                    # AUTO-DETECT COLOR: Determine which color we are playing (with retries)
+                    # AUTO-DETECT COLOR: cepat (1 JS call = ~1ms; retry hanya 0.1s jika belum siap)
                     if not color_detected_for_this_game:
                         detected = None
                         for attempt in range(3):
-                            self.log(f"Mendeteksi warna bidak (percobaan {attempt+1}/3)...", "info")
                             detected = self._detect_my_color()
                             if detected:
                                 break
-                            time.sleep(0.5)
+                            time.sleep(0.10)
                         color_detected_for_this_game = True
                         
                         if detected:
@@ -6814,22 +6828,11 @@ class ChessBot:
                         else:
                             self.log("Gagal deteksi warna otomatis, menggunakan konfigurasi manual.", "warn")
 
-                    # AUTO-DETECT TIME CONTROL: baca jam awal game baru & sesuaikan tempo otomatis
-                    # KECUALI di mode Teman (friend) — user bebas pakai Speed Mode apa saja di menit invite berapa pun!
-                    if self.game_mode != "friend":
-                        try:
-                            self._detect_game_time_control()
-                        except Exception as e:
-                            self.log(f"Gagal deteksi waktu game otomatis: {e}", "warn")
-                    else:
-                        self.log(f"🤝 Mode Teman: mempertahankan Speed Mode '{self.speed_mode.upper()}' (tidak diubah otomatis oleh menit invite).", "info")
-                        
-                    # Initialize board state (turn/castling/en-passant dipertahankan
-                    # oleh _rebuild_board; jangan paksa ke my_color).
+                    # Initialize board state DULU (sebelum baca jam!) agar panah langkah ke-1 muncul 0ms!
                     init_board = self._rebuild_board(dom_pieces)
                     if not init_board.is_valid():
                         self.game_in_progress = False
-                        time.sleep(0.1)
+                        time.sleep(0.05)
                         continue
                     self.board = init_board
                     self.last_known_pieces = self._normalize_dom_pieces(dom_pieces)
@@ -6838,13 +6841,11 @@ class ChessBot:
                         
                     self.log(f"Initial Board State Parsed. FEN: {self.board.fen()} | Turn: {'WHITE' if self.board.turn == chess.WHITE else 'BLACK'}", "info")
                     
-                    # FIX: Immediately check if it's our turn and move right away
-                    # Don't wait for next loop iteration - this prevents the bot from sitting idle at game start
+                    # PRIORITAS UTAMA 0ms: Gambar 3 panah langkah ke-1 SEGERA sebelum tugas sekunder lain!
                     is_turn_now = (self.board.turn == self.my_color)
                     self.is_my_turn = is_turn_now
                     
                     if is_turn_now:
-                        self.log("⚡ It's our turn at game start! Calculating move immediately...", "success")
                         self._unlock_arrows(clear_browser=False)
                         _custom_rep0 = getattr(self, "opening_repertoire", "auto") not in ("auto", "none")
                         _book_m0 = self._get_opening_book_move() if _custom_rep0 else None
@@ -6853,7 +6854,7 @@ class ChessBot:
                             self._lock_and_draw_arrows(_cached0[0], _cached0[1])
                             _alt0 = next((a["uci"] for a in self.move_arrows if a.get("type") == "normal"), None)
                             self._speculate_before_we_move_async(self.suggested_move, _alt0)
-                            self.log(f"⚡ [0ms Pre-Warm] Pembukaan siap instan: {self.suggested_move}", "move")
+                            self.log(f"⚡ [0ms Awal Game] Panah siap instan: {self.suggested_move}", "move")
                         elif _book_m0:
                             arrs0 = self.compute_move_arrows(_book_m0.uci())
                             self._lock_and_draw_arrows(_book_m0.uci(), arrs0, cache_quality=18)
@@ -6861,13 +6862,13 @@ class ChessBot:
                             self._speculate_before_we_move_async(self.suggested_move, _alt0)
                         elif getattr(self, "engine_only_mode", False):
                             _eng_profiles0 = {
-                                "gm_byone": (0.65, 24),
-                                "human":    (0.40, 20),
-                                "fast":     (0.24, 18),
-                                "turbo":    (0.15, 16),
-                                "instant":  (0.08, 14),
+                                "gm_byone": (0.35, 22),
+                                "human":    (0.22, 18),
+                                "fast":     (0.14, 16),
+                                "turbo":    (0.10, 15),
+                                "instant":  (0.06, 14),
                             }
-                            _eng_t0, _eng_d0 = _eng_profiles0.get(self.speed_mode, (0.24, max(14, int(getattr(self, "engine_depth", 18)))))
+                            _eng_t0, _eng_d0 = _eng_profiles0.get(self.speed_mode, (0.14, 16))
                             best_u0, arrs0 = self._compute_arrows_for_board(self.board, time_budget=_eng_t0, depth_cap=_eng_d0)
                             if best_u0 and arrs0:
                                 self._lock_and_draw_arrows(best_u0, arrs0, cache_quality=_eng_d0)
@@ -6881,6 +6882,13 @@ class ChessBot:
                                 self._lock_and_draw_arrows(best_u0, arrs0, cache_quality=max(14, int(getattr(self, "engine_depth", 16))))
                                 _alt0 = next((a["uci"] for a in self.move_arrows if a.get("type") == "normal"), None)
                                 self._speculate_before_we_move_async(best_u0, _alt0)
+
+                        # Deteksi kontrol waktu SETELAH panah sudah tampil di layar (1ms JS, nol delay panah!)
+                        if self.game_mode != "friend":
+                            try:
+                                self._detect_game_time_control()
+                            except Exception:
+                                pass
                         self._emit_board_update()
                         
                         if self.suggested_move and self.auto_play and not getattr(self, "engine_only_mode", False):
@@ -6895,8 +6903,12 @@ class ChessBot:
                     else:
                         self.log("Waiting for opponent's first move (pre-thinking 8 pembukaan lawan)...", "info")
                         self._ponder_next_arrows_async()
-                    
-                    self._emit_board_update()
+                        if self.game_mode != "friend":
+                            try:
+                                self._detect_game_time_control()
+                            except Exception:
+                                pass
+                        self._emit_board_update()
                     
                 # Monitor for state changes (Opponent's / Manual moves) — dengan gerbang stabilitas DOM
                 # agar drag setengah jalan / overlap animasi tangkapan TIDAK PERNAH memicu State mismatch atau mengganti panah!
@@ -7053,6 +7065,8 @@ class ChessBot:
                         pass
                     self.game_in_progress = False
                     self.is_my_turn = False
+                    if getattr(self, "engine_only_mode", False):
+                        self._engine_gameover_hold = True
                     self._unlock_arrows(clear_browser=True)
                     self.board = chess.Board()
                     self.last_known_pieces = []
@@ -7061,8 +7075,11 @@ class ChessBot:
                     self._last_paths = []
                     self._reset_ponder_state(clear_cache=False)
                     self._bad_eval_streak = 0
+                    color_detected_for_this_game = False
+                    if getattr(self, "flipped_board", "auto") == "auto":
+                        self.detected_color = None
                     self._emit_board_update()
-                    time.sleep(2)
+                    time.sleep(0.25)
                     continue
 
                 # Auto resign jika eval buruk beruntun (opsional, default mati; nonaktif di Mode Engine Saja).
