@@ -293,6 +293,11 @@ class ChessBot:
         self.game_in_progress = False
         self.move_arrows = []
         self._move_arrows_fen = None
+        self._locked_arrows_key = None
+        self._last_drawn_sig = None
+        self._last_dom_in_transit = False
+        self._last_board_change_ts = 0.0
+        self._turn_mismatch_streak = 0
         self._last_paths_fen = None
         self._last_paths = []
         # Pre-warm KEDUA Stockfish (Utama + Ponder Prediktif + Cache Pembukaan) di background agar 0ms lag sejak langkah pertama!
@@ -1303,14 +1308,17 @@ class ChessBot:
             self.suggested_move = None
             self.move_arrows = []
             self._move_arrows_fen = None
+            self._locked_arrows_key = None
+            self._last_drawn_sig = None
             self._last_paths_fen = None
             self._last_paths = []
             self._reset_ponder_state(clear_cache=False)
             self._clear_browser_arrows()
         elif need_redraw and self.driver:
             try:
+                self._last_drawn_sig = None
                 if getattr(self, "show_arrows", True) and self.move_arrows:
-                    self._draw_browser_arrows(self.move_arrows)
+                    self._draw_browser_arrows(self.move_arrows, force=True)
                 else:
                     self._clear_browser_arrows()
             except Exception:
@@ -1356,6 +1364,11 @@ class ChessBot:
         self.game_in_progress = False
         self.move_arrows = []
         self._move_arrows_fen = None
+        self._locked_arrows_key = None
+        self._last_drawn_sig = None
+        self._last_dom_in_transit = False
+        self._last_board_change_ts = 0.0
+        self._turn_mismatch_streak = 0
         self._last_paths_fen = None
         self._last_paths = []
         self._reset_ponder_state(clear_cache=False)
@@ -1388,6 +1401,9 @@ class ChessBot:
         self.is_running = False
         self.move_arrows = []
         self._move_arrows_fen = None
+        self._locked_arrows_key = None
+        self._last_drawn_sig = None
+        self._last_dom_in_transit = False
         self._last_paths_fen = None
         self._last_paths = []
         if self.driver:
@@ -2577,11 +2593,14 @@ class ChessBot:
         return cls._normalize_dom_pieces(a) == cls._normalize_dom_pieces(b)
 
     def _parse_dom_pieces(self):
-        """Parse the active pieces from the DOM chessboard (1 panggilan JS = ~2ms, 100x lebih cepat!)."""
+        """Parse the active pieces from the DOM chessboard (1 panggilan JS = ~2ms, 100x lebih cepat!).
+        Sekaligus mendeteksi status transisi DOM (dragging / overlap tangkapan / modal promosi)
+        agar bot & engine manual tidak pernah membaca papan setengah-jadi!"""
+        self._last_dom_in_transit = False
         if not self.driver:
             return []
         try:
-            raw = self.driver.execute_script(r"""
+            res = self.driver.execute_script(r"""
                 var sels = ["chess-board", "wc-chess-board", ".board", "#board-play-computer", ".board-layout-main", "div[class*='board']"];
                 var b = null;
                 for (var i = 0; i < sels.length; i++) {
@@ -2592,15 +2611,31 @@ class ChessBot:
                     }
                 }
                 if (!b) return null;
+                var dragging = !!b.querySelector('.piece.dragging, .dragging');
+                var promoWin = b.querySelector('.promotion-window, [class*="promotion-window"]');
+                var promoOpen = false;
+                if (promoWin) {
+                    var ps = window.getComputedStyle(promoWin);
+                    if (ps.display !== 'none' && ps.visibility !== 'hidden' && parseFloat(ps.opacity) !== 0) {
+                        promoOpen = true;
+                    }
+                }
                 var pcs = b.querySelectorAll('.piece');
-                if (!pcs || !pcs.length) return [];
+                if (!pcs || !pcs.length) return {classes: [], dragging: dragging, promo: promoOpen};
                 var out = [];
                 for (var j = 0; j < pcs.length; j++) {
-                    out.push(pcs[j].className || '');
+                    var cls = pcs[j].className || '';
+                    if (typeof cls !== 'string') cls = String(cls);
+                    if (cls.indexOf('dragging') !== -1) dragging = true;
+                    out.push(cls);
                 }
-                return out;
+                return {classes: out, dragging: dragging, promo: promoOpen};
             """)
-            if raw is not None:
+            if isinstance(res, dict):
+                raw = res.get("classes") or []
+                is_dragging = bool(res.get("dragging"))
+                promo_open = bool(res.get("promo"))
+                has_overlap = False
                 by_square = {}
                 for cls_str in raw:
                     if not isinstance(cls_str, str):
@@ -2614,7 +2649,10 @@ class ChessBot:
                             x = int(coords[0])
                             y = int(coords[1])
                             if 1 <= x <= 8 and 1 <= y <= 8:
+                                if (x, y) in by_square:
+                                    has_overlap = True
                                 by_square[(x, y)] = piece_code
+                self._last_dom_in_transit = bool(is_dragging or promo_open or has_overlap)
                 dom_pieces = [(code, x, y) for (x, y), code in by_square.items()]
                 return self._normalize_dom_pieces(dom_pieces)
         except Exception:
@@ -2631,9 +2669,13 @@ class ChessBot:
             return []
 
         by_square = {}
+        has_overlap = False
+        is_dragging = False
         for p_el in pieces_el:
             try:
                 classes = (p_el.get_attribute("class") or "").split()
+                if "dragging" in classes:
+                    is_dragging = True
                 piece_code = next((c for c in classes if len(c) == 2 and c[0] in ('w', 'b') and c[1] in ('p', 'r', 'n', 'b', 'q', 'k')), None)
                 square_class = next((c for c in classes if c.startswith("square-")), None)
 
@@ -2643,9 +2685,12 @@ class ChessBot:
                         x = int(coords[0])
                         y = int(coords[1])
                         if 1 <= x <= 8 and 1 <= y <= 8:
+                            if (x, y) in by_square:
+                                has_overlap = True
                             by_square[(x, y)] = piece_code
             except Exception:
                 continue
+        self._last_dom_in_transit = bool(is_dragging or has_overlap)
         dom_pieces = [(code, x, y) for (x, y), code in by_square.items()]
         return self._normalize_dom_pieces(dom_pieces)
 
@@ -2808,6 +2853,99 @@ class ChessBot:
                 break
         if len(candidates) == 1:
             return candidates[0]
+        return None
+
+    def _try_match_two_legal_moves(self, dom_pieces):
+        """Cari pasangan 2 langkah legal berturut-turut (m1, m2) yang cocok dengan DOM.
+        Menangani langkah kita + premove instan lawan yang mendarat dalam 1 frame poll
+        sehingga tidak pernah memicu State mismatch atau mengganti panah dua kali."""
+        if not dom_pieces:
+            return None
+        try:
+            if not self.board.is_valid():
+                return None
+            target = {(x, y): code for code, x, y in dom_pieces}
+        except Exception:
+            return None
+
+        piece_map = {
+            chess.PAWN: "p", chess.KNIGHT: "n", chess.BISHOP: "b",
+            chess.ROOK: "r", chess.QUEEN: "q", chess.KING: "k",
+        }
+        changed_sqs = set()
+        for sq in chess.SQUARES:
+            p = self.board.piece_at(sq)
+            fx = chess.square_file(sq) + 1
+            rk = chess.square_rank(sq) + 1
+            cur_code = (("w" if p.color == chess.WHITE else "b") + piece_map[p.piece_type]) if p else None
+            if target.get((fx, rk)) != cur_code:
+                changed_sqs.add(sq)
+
+        if not changed_sqs or len(changed_sqs) > 8:
+            return None
+
+        matches = []
+        for m1 in list(self.board.legal_moves):
+            if m1.from_square not in changed_sqs and m1.to_square not in changed_sqs:
+                continue
+            self.board.push(m1)
+            try:
+                for m2 in list(self.board.legal_moves):
+                    if m2.from_square not in changed_sqs and m2.to_square not in changed_sqs:
+                        continue
+                    self.board.push(m2)
+                    try:
+                        ok = True
+                        for sq in chess.SQUARES:
+                            p = self.board.piece_at(sq)
+                            fx = chess.square_file(sq) + 1
+                            rk = chess.square_rank(sq) + 1
+                            dom_code = target.get((fx, rk))
+                            if p is None:
+                                if dom_code is not None:
+                                    ok = False
+                                    break
+                            else:
+                                expect = ("w" if p.color == chess.WHITE else "b") + piece_map[p.piece_type]
+                                if dom_code != expect:
+                                    ok = False
+                                    break
+                        if ok:
+                            matches.append((m1, m2))
+                            if len(matches) > 1:
+                                break
+                    finally:
+                        self.board.pop()
+                    if len(matches) > 1:
+                        break
+            finally:
+                self.board.pop()
+            if len(matches) > 1:
+                break
+
+        return matches[0] if len(matches) == 1 else None
+
+    def _wait_for_stable_dom(self, initial_dom, max_tries=6, delay=0.04):
+        """Tunggu DOM papan stabil (bebas drag / overlap tangkapan / promosi) sebelum re-sync.
+        Menghilangkan State mismatch palsu dan kedipan/perubahan panah saat animasi tangkapan."""
+        prev = self._normalize_dom_pieces(initial_dom) if initial_dom else []
+        prev_transit = bool(getattr(self, "_last_dom_in_transit", False))
+        for _ in range(max_tries):
+            if not self.is_running:
+                return None
+            time.sleep(delay)
+            cur = self._parse_dom_pieces()
+            cur_transit = bool(getattr(self, "_last_dom_in_transit", False))
+            if not cur:
+                prev = []
+                prev_transit = True
+                continue
+            if not cur_transit and not prev_transit and self._dom_pieces_equal(cur, prev):
+                return cur
+            prev = cur
+            prev_transit = cur_transit
+        if not prev_transit and prev:
+            return prev
         return None
 
     def _detect_dom_active_turn(self):
@@ -3030,6 +3168,12 @@ class ChessBot:
             self.board.push(matched)
             self.last_known_pieces = self._normalize_dom_pieces(dom_pieces)
             self.suggested_move = None
+            self.move_arrows = []
+            self._move_arrows_fen = None
+            self._locked_arrows_key = None
+            self._last_drawn_sig = None
+            self._last_board_change_ts = time.time()
+            self._turn_mismatch_streak = 0
             self.is_my_turn = (self.board.turn == self.my_color)
             self.game_in_progress = True
             self.log(f"Re-Sync: langkah lawan dikenali {san} ({matched.uci()})", "success")
@@ -3040,6 +3184,12 @@ class ChessBot:
         self.board = self._rebuild_board(dom_pieces)
         self.last_known_pieces = self._normalize_dom_pieces(dom_pieces)
         self.suggested_move = None
+        self.move_arrows = []
+        self._move_arrows_fen = None
+        self._locked_arrows_key = None
+        self._last_drawn_sig = None
+        self._last_board_change_ts = time.time()
+        self._turn_mismatch_streak = 0
         if len(dom_pieces) == 32:
             self.board.turn = chess.WHITE
         # Jangan paksa is_my_turn=True; hitung dari warna sebenarnya.
@@ -3053,33 +3203,29 @@ class ChessBot:
     def _emit_board_update(self):
         """Send current game and board state to the dashboard."""
         paths = []
-        if self.game_in_progress:
+        if self.game_in_progress and self.board.is_valid():
             try:
                 fen_paths_key = self.board.fen()
                 if getattr(self, "_last_paths_fen", None) == fen_paths_key and getattr(self, "_last_paths", None):
                     paths = self._last_paths
                 else:
-                    # Depth 1 untuk semua mode cepat (Instant/Turbo/Fast/GM ByOne) -> <15ms (bukan 1.5 detik freeze!)
-                    _p_depth = 1 if (self.speed_mode in ("gm_byone", "instant", "turbo", "fast") or getattr(self, "base_minutes", 5.0) <= 5.0) else 2
+                    # Depth 1 untuk Mode Engine Saja & semua mode cepat -> <15ms (anti freeze!)
+                    _p_depth = 1 if (getattr(self, "engine_only_mode", False) or self.speed_mode in ("gm_byone", "instant", "turbo", "fast") or getattr(self, "base_minutes", 5.0) <= 5.0) else 2
                     paths = self.calculate_path_plannings(max_paths=5, depth=_p_depth)
                     self._last_paths_fen = fen_paths_key
                     self._last_paths = paths
             except Exception as e:
                 self.log(f"Error calculating path plannings: {e}", "warn")
 
-        local_best = paths[0]["move_uci"] if paths else None
-        best_move_to_emit = self.suggested_move or local_best
+        # JANGAN PERNAH memanggil compute_move_arrows(local_best) dari sini!
+        # Sebelumnya, emit memproduksi panah palsu depth-1 (local_best) ketika suggested_move=None,
+        # lalu 20ms kemudian Stockfish menimpanya sehingga panah tampak berganti-ganti terus!
+        best_move_to_emit = self.suggested_move
 
-        # Hitung 3 panah kandidat (merah=beresiko, kuning=biasa, biru=terbaik) saat giliran bot
         arrows_to_emit = []
         if self.game_in_progress and self.is_my_turn and not self.board.is_game_over():
-            try:
-                fen_key = self.board.fen()
-                if self._move_arrows_fen != fen_key or not self.move_arrows:
-                    self.compute_move_arrows(best_move_to_emit)
+            if self.suggested_move and self.move_arrows and self._move_arrows_fen == self.board.fen():
                 arrows_to_emit = list(self.move_arrows)
-            except Exception:
-                arrows_to_emit = []
         else:
             self.move_arrows = []
             self._move_arrows_fen = None
@@ -3364,7 +3510,7 @@ class ChessBot:
                 self._ponder_cache = {}
                 cache = self._ponder_cache
             prev = cache.get(cache_key)
-            if prev is not None and len(prev) >= 3 and prev[2] > quality:
+            if prev is not None and len(prev) >= 3 and prev[2] >= quality:
                 return
             if len(cache) >= 280:
                 try:
@@ -3602,6 +3748,8 @@ class ChessBot:
             board = chess.Board(fen)
         except Exception:
             board = self.board.copy(stack=False)
+        if not board.is_valid() or board.is_game_over():
+            return None
         try:
             depth = int(depth if depth is not None else self.engine_depth)
         except Exception:
@@ -4298,7 +4446,7 @@ class ChessBot:
         - Biru   (best)   = langkah paling terbaik (dipilih & dijalankan oleh bot)
         Urutan list: [risky, normal, best] agar panah biru digambar paling atas.
         """
-        if self.board.is_game_over():
+        if not self.board.is_valid() or self.board.is_game_over():
             self.move_arrows = []
             self._move_arrows_fen = self.board.fen()
             return []
@@ -4370,7 +4518,7 @@ class ChessBot:
                 "raw_score": player_score,
             })
 
-        scored.sort(key=lambda x: x["raw_score"], reverse=True)
+        scored.sort(key=lambda x: (x["raw_score"], x["uci"]), reverse=True)
 
         # 1. Langkah Terbaik (Biru): prioritaskan best_move_uci dari engine utama agar konsisten
         best_item = None
@@ -4495,7 +4643,7 @@ class ChessBot:
         if board_obj is None or not best_uci:
             return None, []
         clean_board = board_obj.copy(stack=False)
-        if clean_board.is_game_over():
+        if not clean_board.is_valid() or clean_board.is_game_over():
             return None, []
         legal_moves = list(clean_board.legal_moves)
         if not legal_moves:
@@ -4528,7 +4676,7 @@ class ChessBot:
                 "raw_score": player_score,
             })
 
-        scored.sort(key=lambda x: x["raw_score"], reverse=True)
+        scored.sort(key=lambda x: (x["raw_score"], x["uci"]), reverse=True)
         norm_best = str(best_uci).strip().lower()
         best_item = next((s for s in scored if s["uci"] == norm_best), None)
         if best_item is None and len(norm_best) == 4:
@@ -4610,7 +4758,7 @@ class ChessBot:
         if board_obj is None:
             return None, []
         clean_board = board_obj.copy(stack=False)
-        if clean_board.is_game_over():
+        if not clean_board.is_valid() or clean_board.is_game_over():
             return None, []
         legal_moves = list(clean_board.legal_moves)
         if not legal_moves:
@@ -4714,7 +4862,7 @@ class ChessBot:
                 "raw_score": player_score,
             })
 
-        scored.sort(key=lambda x: x["raw_score"], reverse=True)
+        scored.sort(key=lambda x: (x["raw_score"], x["uci"]), reverse=True)
         best_item = next((s for s in scored if s["uci"] == sf_best_uci), None) if sf_best_uci else None
         if best_item is None:
             best_item = scored[0]
@@ -4801,6 +4949,7 @@ class ChessBot:
                 or not self.game_in_progress
                 or not self.is_my_turn
                 or not my_best_uci
+                or not self.board.is_valid()
                 or self.board.is_game_over()):
             return
         snap_key = self._ponder_key(self.board)
@@ -4915,6 +5064,7 @@ class ChessBot:
         if (not getattr(self, "prethinking_enabled", True)
                 or not self.game_in_progress
                 or self.is_my_turn
+                or not self.board.is_valid()
                 or self.board.is_game_over()):
             return
         snap_key = self._ponder_key(self.board)
@@ -5021,6 +5171,28 @@ class ChessBot:
 
         threading.Thread(target=_worker, daemon=True).start()
 
+    def _lock_and_draw_arrows(self, best_uci, arrows, cache_quality=None):
+        """Kunci panah untuk posisi giliran saat ini agar TIDAK PERNAH berganti-ganti di tengah giliran,
+        simpan ke cache permanen (pop=False), lalu gambar sekali ke papan Chrome tanpa kedip."""
+        pos_key = self._ponder_key(self.board)
+        self.suggested_move = best_uci
+        self.move_arrows = list(arrows) if arrows else []
+        self._move_arrows_fen = self.board.fen()
+        self._locked_arrows_key = pos_key if (best_uci and self.move_arrows) else None
+        if cache_quality and best_uci and self.move_arrows:
+            self._put_ponder_cache(pos_key, best_uci, self.move_arrows, quality=cache_quality)
+        if self.move_arrows:
+            self._draw_browser_arrows(self.move_arrows)
+
+    def _unlock_arrows(self, clear_browser=False):
+        """Lepas kunci panah saat posisi papan benar-benar berubah atau giliran selesai."""
+        self.suggested_move = None
+        self.move_arrows = []
+        self._move_arrows_fen = None
+        self._locked_arrows_key = None
+        if clear_browser:
+            self._clear_browser_arrows()
+
     def _ensure_browser_arrows_visible(self):
         """Pastikan SVG panah masih menempel di papan Chess.com (menghormati toggle show_arrows)."""
         if not self.driver:
@@ -5033,11 +5205,11 @@ class ChessBot:
         try:
             exists = self.driver.execute_script("return !!document.getElementById('gmai-move-arrows');")
             if not exists:
-                self._draw_browser_arrows(self.move_arrows)
+                self._draw_browser_arrows(self.move_arrows, force=True)
         except Exception:
             pass
 
-    def _draw_browser_arrows(self, arrows):
+    def _draw_browser_arrows(self, arrows, force=False):
         """Gambar panah SVG overlay langsung di papan Chess.com sesuai pengaturan visual user."""
         if not self.driver:
             return
@@ -5061,6 +5233,17 @@ class ChessBot:
             show_pct = bool(getattr(self, "show_arrow_pct", True))
             size_map = {"small": 0.78, "medium": 1.0, "large": 1.28}
             size_scale = size_map.get(str(getattr(self, "arrow_size", "medium") or "medium").lower(), 1.0)
+            draw_sig = (
+                tuple((a.get("from"), a.get("to"), a.get("color"), a.get("pct"), bool(a.get("brilliant"))) for a in draw_list),
+                bool(is_flipped),
+                bool(manual_flip),
+                show_pct,
+                size_scale,
+                arrow_mode,
+            )
+            if not force and getattr(self, "_last_drawn_sig", None) == draw_sig:
+                if self.driver.execute_script("return !!document.getElementById('gmai-move-arrows');"):
+                    return
             script = r"""
             (function(boardEl, arrows, flipped, manualFlip, showPct, scale) {
                 var old = document.getElementById('gmai-move-arrows');
@@ -5208,11 +5391,13 @@ class ChessBot:
             })(arguments[0], arguments[1], arguments[2], arguments[3], arguments[4], arguments[5]);
             """
             self.driver.execute_script(script, board_el, draw_list, is_flipped, manual_flip, show_pct, size_scale)
+            self._last_drawn_sig = draw_sig
         except Exception:
             pass
 
     def _clear_browser_arrows(self):
         """Hapus overlay panah SVG dari papan Chess.com."""
+        self._last_drawn_sig = None
         if not self.driver:
             return
         try:
@@ -6269,20 +6454,17 @@ class ChessBot:
             time.sleep(0.4)
         if landed is None:
             self.log(f"Langkah {best_move_uci} tidak terdeteksi di papan (klik meleset/lag). Re-sync...", "warn")
-            self.suggested_move = None
-            self.move_arrows = []
-            self._move_arrows_fen = None
-            self._clear_browser_arrows()
+            self._unlock_arrows(clear_browser=True)
             self.trigger_re_sync()
             return False
         self.board.push(move)
         self.last_known_pieces = self._normalize_dom_pieces(fresh_dom)
+        self._last_board_change_ts = time.time()
+        self._turn_mismatch_streak = 0
         self.is_my_turn = False
-        self.move_arrows = []
-        self._move_arrows_fen = None
+        self._unlock_arrows(clear_browser=True)
         self._last_paths_fen = None
         self._last_paths = []
-        self._clear_browser_arrows()
         # Begitu bidak kita mendarat, batalkan spekulasi lama & langsung fokus 100% pre-thinking 8 balasan lawan!
         self._reset_ponder_state(clear_cache=False)
         self._ponder_next_arrows_async()
@@ -6420,15 +6602,13 @@ class ChessBot:
                                         pass
                                     self.game_in_progress = False
                                     self.is_my_turn = False
-                                    self.suggested_move = None
+                                    self._unlock_arrows(clear_browser=True)
                                     self.board = chess.Board()
                                     self.last_known_pieces = []
-                                    self.move_arrows = []
-                                    self._move_arrows_fen = None
+                                    self._turn_mismatch_streak = 0
                                     self._last_paths_fen = None
                                     self._last_paths = []
                                     self._reset_ponder_state(clear_cache=False)
-                                    self._clear_browser_arrows()
                                     color_detected_for_this_game = False
                                     if getattr(self, "flipped_board", "auto") == "auto":
                                         self.detected_color = None
@@ -6443,15 +6623,13 @@ class ChessBot:
                                 pass
                             self.game_in_progress = False
                             self.is_my_turn = False
-                            self.suggested_move = None
+                            self._unlock_arrows(clear_browser=True)
                             self.board = chess.Board()
                             self.last_known_pieces = []
-                            self.move_arrows = []
-                            self._move_arrows_fen = None
+                            self._turn_mismatch_streak = 0
                             self._last_paths_fen = None
                             self._last_paths = []
                             self._reset_ponder_state(clear_cache=False)
-                            self._clear_browser_arrows()
                             color_detected_for_this_game = False
                             # Jangan hapus warna manual; hanya reset saat mode auto.
                             if getattr(self, "flipped_board", "auto") == "auto":
@@ -6527,11 +6705,9 @@ class ChessBot:
                                 self.game_in_progress = False
                                 self.board = chess.Board()
                                 self.last_known_pieces = []
-                                self.suggested_move = None
-                                self.move_arrows = []
-                                self._move_arrows_fen = None
+                                self._turn_mismatch_streak = 0
+                                self._unlock_arrows(clear_browser=True)
                                 self._reset_ponder_state(clear_cache=False)
-                                self._clear_browser_arrows()
                                 color_detected_for_this_game = False
                                 if getattr(self, "flipped_board", "auto") == "auto":
                                     self.detected_color = None
@@ -6584,6 +6760,8 @@ class ChessBot:
                         self.game_in_progress = False
                         self.board = chess.Board()
                         self.last_known_pieces = []
+                        self._turn_mismatch_streak = 0
+                        self._unlock_arrows(clear_browser=True)
                         self._reset_ponder_state(clear_cache=False)
                         color_detected_for_this_game = False
                         if getattr(self, "flipped_board", "auto") == "auto":
@@ -6599,6 +6777,10 @@ class ChessBot:
                     continue
                     
                 if not self.game_in_progress:
+                    # Jangan mulai inisialisasi saat bidak sedang di-drag/animasi transisi!
+                    if getattr(self, "_last_dom_in_transit", False):
+                        time.sleep(0.05)
+                        continue
                     self.log("Chess Board detected! Activating engine tracker.", "success")
                     self.game_in_progress = True
                     # Game baru: reset total board & cache agar state game 1 tidak bocor ke game 2!
@@ -6610,8 +6792,8 @@ class ChessBot:
                         self._last_tactics_fen = None
                         self._last_paths_fen = None
                         self._last_paths = []
-                        self.move_arrows = []
-                        self._move_arrows_fen = None
+                        self._turn_mismatch_streak = 0
+                        self._unlock_arrows(clear_browser=False)
                         self._reset_ponder_state(clear_cache=False)
                     except Exception:
                         pass
@@ -6644,8 +6826,15 @@ class ChessBot:
                         
                     # Initialize board state (turn/castling/en-passant dipertahankan
                     # oleh _rebuild_board; jangan paksa ke my_color).
-                    self.board = self._rebuild_board(dom_pieces)
+                    init_board = self._rebuild_board(dom_pieces)
+                    if not init_board.is_valid():
+                        self.game_in_progress = False
+                        time.sleep(0.1)
+                        continue
+                    self.board = init_board
                     self.last_known_pieces = self._normalize_dom_pieces(dom_pieces)
+                    self._last_board_change_ts = time.time()
+                    self._turn_mismatch_streak = 0
                         
                     self.log(f"Initial Board State Parsed. FEN: {self.board.fen()} | Turn: {'WHITE' if self.board.turn == chess.WHITE else 'BLACK'}", "info")
                     
@@ -6656,32 +6845,42 @@ class ChessBot:
                     
                     if is_turn_now:
                         self.log("⚡ It's our turn at game start! Calculating move immediately...", "success")
-                        self.suggested_move = None
-                        _custom_rep0 = (getattr(self, "opening_repertoire", "auto") != "auto")
+                        self._unlock_arrows(clear_browser=False)
+                        _custom_rep0 = getattr(self, "opening_repertoire", "auto") not in ("auto", "none")
                         _book_m0 = self._get_opening_book_move() if _custom_rep0 else None
-                        _cached0 = None if _book_m0 else self._get_ponder_cache(self._ponder_key(self.board), pop=True)
+                        _cached0 = None if _book_m0 else self._get_ponder_cache(self._ponder_key(self.board), pop=False)
                         if _cached0 and _cached0[0] and self._is_uci_legal(_cached0[0]):
-                            self.suggested_move, self.move_arrows = _cached0
-                            self._move_arrows_fen = self.board.fen()
-                            self._draw_browser_arrows(self.move_arrows)
+                            self._lock_and_draw_arrows(_cached0[0], _cached0[1])
                             _alt0 = next((a["uci"] for a in self.move_arrows if a.get("type") == "normal"), None)
                             self._speculate_before_we_move_async(self.suggested_move, _alt0)
                             self.log(f"⚡ [0ms Pre-Warm] Pembukaan siap instan: {self.suggested_move}", "move")
+                        elif _book_m0:
+                            arrs0 = self.compute_move_arrows(_book_m0.uci())
+                            self._lock_and_draw_arrows(_book_m0.uci(), arrs0, cache_quality=18)
+                            _alt0 = next((a["uci"] for a in self.move_arrows if a.get("type") == "normal"), None)
+                            self._speculate_before_we_move_async(self.suggested_move, _alt0)
+                        elif getattr(self, "engine_only_mode", False):
+                            _eng_profiles0 = {
+                                "gm_byone": (0.65, 24),
+                                "human":    (0.40, 20),
+                                "fast":     (0.24, 18),
+                                "turbo":    (0.15, 16),
+                                "instant":  (0.08, 14),
+                            }
+                            _eng_t0, _eng_d0 = _eng_profiles0.get(self.speed_mode, (0.24, max(14, int(getattr(self, "engine_depth", 18)))))
+                            best_u0, arrs0 = self._compute_arrows_for_board(self.board, time_budget=_eng_t0, depth_cap=_eng_d0)
+                            if best_u0 and arrs0:
+                                self._lock_and_draw_arrows(best_u0, arrs0, cache_quality=_eng_d0)
+                                _alt0 = next((a["uci"] for a in arrs0 if a.get("type") == "normal"), None)
+                                self._speculate_before_we_move_async(best_u0, _alt0)
                         else:
-                            if _book_m0:
-                                self.suggested_move = _book_m0.uci()
-                            else:
-                                fen = self._sanitize_fen(self.board.fen())
-                                if fen:
-                                    self.suggested_move = self._query_stockfish(fen)
-                                else:
-                                    self.suggested_move = self._query_stockfish(self.board.fen())
-                            # Hitung & tampilkan 3 panah (merah/kuning/biru) sebelum melangkah
-                            if self.suggested_move:
-                                self.compute_move_arrows(self.suggested_move)
-                                self._draw_browser_arrows(self.move_arrows)
+                            fen = self._sanitize_fen(self.board.fen()) or self.board.fen()
+                            best_u0 = self._query_stockfish(fen)
+                            if best_u0:
+                                arrs0 = self.compute_move_arrows(best_u0)
+                                self._lock_and_draw_arrows(best_u0, arrs0, cache_quality=max(14, int(getattr(self, "engine_depth", 16))))
                                 _alt0 = next((a["uci"] for a in self.move_arrows if a.get("type") == "normal"), None)
-                                self._speculate_before_we_move_async(self.suggested_move, _alt0)
+                                self._speculate_before_we_move_async(best_u0, _alt0)
                         self._emit_board_update()
                         
                         if self.suggested_move and self.auto_play and not getattr(self, "engine_only_mode", False):
@@ -6690,7 +6889,7 @@ class ChessBot:
                             if self.is_running and self.game_in_progress:
                                 success = self.make_best_move()
                                 if not success:
-                                    self.suggested_move = None
+                                    self._unlock_arrows(clear_browser=False)
                                     self.log("Initial move failed. Will retry on next iteration.", "warn")
                                 continue
                     else:
@@ -6699,50 +6898,63 @@ class ChessBot:
                     
                     self._emit_board_update()
                     
-                # Monitor for state changes (Opponent's moves) — pakai perbandingan
-                # canonical agar tidak false-positive karena urutan DOM.
+                # Monitor for state changes (Opponent's / Manual moves) — dengan gerbang stabilitas DOM
+                # agar drag setengah jalan / overlap animasi tangkapan TIDAK PERNAH memicu State mismatch atau mengganti panah!
                 if not self._dom_pieces_equal(dom_pieces, self.last_known_pieces):
-                    # Piece placement has changed in the browser DOM! Let's check why
-                    self.log("Board state changed in browser. Validating move...", "info")
+                    # GERBANG 1: Jika user sedang drag bidak, ada 2 bidak tumpang-tindih saat tangkapan,
+                    # atau jendela promosi sedang terbuka -> ABAIKAN frame transisi ini sepenuhnya!
+                    if getattr(self, "_last_dom_in_transit", False):
+                        time.sleep(0.03)
+                        continue
 
-                    # 1. Check if the change corresponds to a legal move (history terjaga)
+                    # JALUR KILAT 0ms: coba cocokkan langsung sebagai 1 langkah legal
                     matched_move = self._try_match_legal_move(dom_pieces)
 
+                    # GERBANG 2: Jika belum cocok 1 langkah (mis. animasi tangkapan 2-frame atau premove),
+                    # tunggu DOM benar-benar stabil dulu (maks ~240ms) sebelum memutuskan!
+                    if matched_move is None:
+                        settled_dom = self._wait_for_stable_dom(dom_pieces, max_tries=6, delay=0.04)
+                        if settled_dom is None:
+                            # Masih dalam transisi/drag — tunggu iterasi berikutnya tanpa mengubah panah!
+                            continue
+                        if self._dom_pieces_equal(settled_dom, self.last_known_pieces):
+                            # Drag dibatalkan / bidak kembali ke petak asal -> panah tetap terkunci & tidak berkedip!
+                            continue
+                        dom_pieces = settled_dom
+                        matched_move = self._try_match_legal_move(dom_pieces)
+
                     if matched_move:
-                        # Opponent played this move! Push it onto our local board
+                        # 1 langkah legal dikenali dengan bersih!
                         move_text = matched_move.uci()
                         self.board.push(matched_move)
                         self.last_known_pieces = self._normalize_dom_pieces(dom_pieces)
+                        self._last_board_change_ts = time.time()
+                        self._turn_mismatch_streak = 0
                         self._ponder_gen = getattr(self, "_ponder_gen", 0) + 1
 
-                        # Clear stale suggested move & premove state when board changes
-                        self.suggested_move = None
-                        self.move_arrows = []
-                        self._move_arrows_fen = None
+                        # Lepas kunci panah lama & bersihkan state premove
+                        self._unlock_arrows(clear_browser=False)
                         self._premove_queued_fen = None
                         self.predicted_premove = None
 
                         self.log(f"Move Recognized: {move_text}", "success")
 
                         # ULTRA-INSTAN 0ms: jika sekarang giliran kita & hasil prediksi sudah siap di RAM,
-                        # langsung gambar 3 panah ke papan SEBELUM _emit_board_update() (<15ms total!)
+                        # langsung kunci & gambar 3 panah ke papan SEBELUM _emit_board_update() (<15ms total!)
                         if self.board.turn == self.my_color and not self.board.is_game_over():
-                            _custom_rep_hit = (getattr(self, "opening_repertoire", "auto") != "auto")
+                            _custom_rep_hit = getattr(self, "opening_repertoire", "auto") not in ("auto", "none")
                             _book_hit = self._get_opening_book_move() if _custom_rep_hit else None
                             if _book_hit:
-                                self.suggested_move = _book_hit.uci()
                                 self.is_my_turn = True
-                                self.compute_move_arrows(self.suggested_move)
-                                self._draw_browser_arrows(self.move_arrows)
+                                arrs_b = self.compute_move_arrows(_book_hit.uci())
+                                self._lock_and_draw_arrows(_book_hit.uci(), arrs_b, cache_quality=18)
                                 _alt_u = next((a["uci"] for a in self.move_arrows if a.get("type") == "normal"), None)
                                 self._speculate_before_we_move_async(self.suggested_move, _alt_u)
                             else:
-                                _cached_hit = self._get_ponder_cache(self._ponder_key(self.board), pop=True)
+                                _cached_hit = self._get_ponder_cache(self._ponder_key(self.board), pop=False)
                                 if _cached_hit and _cached_hit[0] and self._is_uci_legal(_cached_hit[0]):
-                                    self.suggested_move, self.move_arrows = _cached_hit
-                                    self._move_arrows_fen = self.board.fen()
                                     self.is_my_turn = True
-                                    self._draw_browser_arrows(self.move_arrows)
+                                    self._lock_and_draw_arrows(_cached_hit[0], _cached_hit[1])
                                     _alt_u = next((a["uci"] for a in self.move_arrows if a.get("type") == "normal"), None)
                                     self._speculate_before_we_move_async(self.suggested_move, _alt_u)
                                     _parts = []
@@ -6764,73 +6976,64 @@ class ChessBot:
 
                         self._emit_board_update()
                     else:
-                        # Cek apakah 2 langkah sekaligus terjadi (langkah lawan + premove bot langsung jalan!)
-                        premove_pair = None
-                        if getattr(self, "predicted_premove", None):
-                            try:
-                                pm_uci = self.predicted_premove
-                                target_map = {(x, y): code for code, x, y in dom_pieces}
-                                piece_map = {
-                                    chess.PAWN: "p", chess.KNIGHT: "n", chess.BISHOP: "b",
-                                    chess.ROOK: "r", chess.QUEEN: "q", chess.KING: "k",
-                                }
-                                for m1 in list(self.board.legal_moves):
-                                    self.board.push(m1)
-                                    try:
-                                        pm_m = chess.Move.from_uci(pm_uci)
-                                        if pm_m in self.board.legal_moves:
-                                            self.board.push(pm_m)
-                                            try:
-                                                ok = True
-                                                for sq in chess.SQUARES:
-                                                    p = self.board.piece_at(sq)
-                                                    fx = chess.square_file(sq) + 1
-                                                    rk = chess.square_rank(sq) + 1
-                                                    dom_code = target_map.get((fx, rk))
-                                                    if p is None:
-                                                        if dom_code is not None:
-                                                            ok = False; break
-                                                    else:
-                                                        exp = ("w" if p.color == chess.WHITE else "b") + piece_map[p.piece_type]
-                                                        if dom_code != exp:
-                                                            ok = False; break
-                                                if ok:
-                                                    premove_pair = (m1, pm_m)
-                                            finally:
-                                                self.board.pop()
-                                    except Exception:
-                                        pass
-                                    finally:
-                                        self.board.pop()
-                                    if premove_pair:
-                                        break
-                            except Exception:
-                                premove_pair = None
+                        # Cek apakah 2 langkah legal sekaligus terjadi (mis. langkah manual kita + premove instan lawan,
+                        # atau langkah lawan + auto-premove bot) -> 0 State mismatch & history tetap 100% utuh!
+                        two_pair = self._try_match_two_legal_moves(dom_pieces)
 
-                        if premove_pair:
-                            m1, pm_m = premove_pair
+                        if two_pair:
+                            m1, m2 = two_pair
                             self.board.push(m1)
-                            self.board.push(pm_m)
+                            self.board.push(m2)
                             self.last_known_pieces = self._normalize_dom_pieces(dom_pieces)
-                            self.suggested_move = None
-                            self.move_arrows = []
-                            self._move_arrows_fen = None
+                            self._last_board_change_ts = time.time()
+                            self._turn_mismatch_streak = 0
+                            self._ponder_gen = getattr(self, "_ponder_gen", 0) + 1
+                            self._unlock_arrows(clear_browser=False)
                             self._premove_queued_fen = None
                             self.predicted_premove = None
-                            self._clear_browser_arrows()
                             self.is_my_turn = (self.board.turn == self.my_color)
-                            self._reset_ponder_state(clear_cache=False)
-                            if not self.is_my_turn:
+                            self.log(f"⚡ 2 Langkah Dikenali: {m1.uci()} → {m2.uci()}", "success")
+
+                            if self.is_my_turn and not self.board.is_game_over():
+                                _custom_rep2 = getattr(self, "opening_repertoire", "auto") not in ("auto", "none")
+                                _book2 = self._get_opening_book_move() if _custom_rep2 else None
+                                if _book2:
+                                    arrs2 = self.compute_move_arrows(_book2.uci())
+                                    self._lock_and_draw_arrows(_book2.uci(), arrs2, cache_quality=18)
+                                else:
+                                    _cached2 = self._get_ponder_cache(self._ponder_key(self.board), pop=False)
+                                    if _cached2 and _cached2[0] and self._is_uci_legal(_cached2[0]):
+                                        self._lock_and_draw_arrows(_cached2[0], _cached2[1])
+                                        _alt2 = next((a["uci"] for a in self.move_arrows if a.get("type") == "normal"), None)
+                                        self._speculate_before_we_move_async(self.suggested_move, _alt2)
+                                        _parts2 = []
+                                        for a in self.move_arrows:
+                                            if a.get("brilliant"):
+                                                _parts2.append(f"💎 BRILIAN (!!) {a['san']} ({a['pct']}%)")
+                                            else:
+                                                _ico = "🔵" if a["color"] == "blue" else ("🟡" if a["color"] == "yellow" else "🔴")
+                                                _parts2.append(f"{_ico} {a['san']} ({a['pct']}%)")
+                                        self.log("⚡ [0ms Prediksi] " + " | ".join(reversed(_parts2)), "move")
+                                    else:
+                                        self._clear_browser_arrows()
+                            else:
+                                self._clear_browser_arrows()
+                                self._reset_ponder_state(clear_cache=False)
                                 self._ponder_next_arrows_async()
-                            self.log(f"⚡ Premove Mendarat! Lawan: {m1.uci()} → Premove Bot: {pm_m.uci()}", "success")
                             self._emit_board_update()
                         else:
-                            # The change doesn't match any legal move. Rebuild dengan
-                            # preservasi turn/castling/counter (jangan paksa ke my_color).
+                            # Fallback rebuild hanya jika hasil rebuild adalah papan catur yang VALID (2 raja utuh, legal).
+                            # Jika tidak valid (frame DOM masih rusak), JANGAN timpa self.board atau crash Stockfish!
+                            cand_board = self._rebuild_board(dom_pieces)
+                            if not cand_board.is_valid():
+                                time.sleep(0.05)
+                                continue
                             self.log("State mismatch detected. Auto-re-syncing board from DOM...", "warn")
-                            self.board = self._rebuild_board(dom_pieces)
+                            self.board = cand_board
                             self.last_known_pieces = self._normalize_dom_pieces(dom_pieces)
-                            self.suggested_move = None
+                            self._last_board_change_ts = time.time()
+                            self._turn_mismatch_streak = 0
+                            self._unlock_arrows(clear_browser=True)
                             self._premove_queued_fen = None
                             self.predicted_premove = None
                             self._reset_ponder_state(clear_cache=False)
@@ -6850,15 +7053,13 @@ class ChessBot:
                         pass
                     self.game_in_progress = False
                     self.is_my_turn = False
-                    self.suggested_move = None
+                    self._unlock_arrows(clear_browser=True)
                     self.board = chess.Board()
                     self.last_known_pieces = []
-                    self.move_arrows = []
-                    self._move_arrows_fen = None
+                    self._turn_mismatch_streak = 0
                     self._last_paths_fen = None
                     self._last_paths = []
                     self._reset_ponder_state(clear_cache=False)
-                    self._clear_browser_arrows()
                     self._bad_eval_streak = 0
                     self._emit_board_update()
                     time.sleep(2)
@@ -6892,10 +7093,10 @@ class ChessBot:
                     except Exception:
                         pass
                         
-                # FIX: Self-healing WARNA & GILIRAN AKTIF — cek orientasi papan & jam Chess.com tiap 0.6 dtk
-                # Mencegah panah terbalik atau menghitung bidak lawan saat dapat Hitam!
+                # FIX: Self-healing WARNA & GILIRAN AKTIF (dengan debounce 1.8s + konfirmasi 2x berturut-turut
+                # agar lag jam Chess.com setelah langkah tidak pernah menghapus atau mengganti panah yang sudah terkunci!)
                 if (self.game_in_progress and self.driver
-                        and _now - getattr(self, "_last_turn_verify", 0) >= 0.6):
+                        and _now - getattr(self, "_last_turn_verify", 0) >= 0.7):
                     self._last_turn_verify = _now
                     try:
                         # 1. Self-healing warna dari orientasi papan LIVE (mode Auto)
@@ -6906,35 +7107,40 @@ class ChessBot:
                                 if self.my_color != expected_color:
                                     self.my_color = expected_color
                                     self.detected_color = "black" if live_flip else "white"
-                                    self.suggested_move = None
-                                    self.move_arrows = []
-                                    self._move_arrows_fen = None
+                                    self._unlock_arrows(clear_browser=True)
+                                    self._turn_mismatch_streak = 0
                                     self._reset_ponder_state(clear_cache=False)
-                                    self._clear_browser_arrows()
                                     self.log(
                                         f"🔄 Koreksi otomatis warna papan → kita bermain sebagai "
                                         f"{'HITAM ⚫' if live_flip else 'PUTIH ⚪'}!",
                                         "success"
                                     )
-                        # 2. Self-healing giliran aktif dari jam/notasi Chess.com
-                        dom_turn = self._detect_dom_active_turn()
-                        if dom_turn is not None and dom_turn != self.board.turn:
-                            # Pastikan posisi bidak terbaru sinkron sebelum balik giliran
-                            fresh_t = self._parse_dom_pieces()
-                            if fresh_t and not self._dom_pieces_equal(fresh_t, self.last_known_pieces):
-                                self.board = self._rebuild_board(fresh_t)
-                                self.last_known_pieces = self._normalize_dom_pieces(fresh_t)
-                            self.board.turn = dom_turn
-                            self.suggested_move = None
-                            self.move_arrows = []
-                            self._move_arrows_fen = None
-                            self._reset_ponder_state(clear_cache=False)
-                            self._clear_browser_arrows()
-                            self.log(
-                                f"🔄 Sinkronisasi giliran dari jam Chess.com → sekarang giliran "
-                                f"{'PUTIH' if dom_turn == chess.WHITE else 'HITAM'}",
-                                "info"
-                            )
+                        # 2. Self-healing giliran aktif (hanya jika papan tenang >= 1.8 dtk & tidak sedang drag)
+                        if (_now - getattr(self, "_last_board_change_ts", 0.0) >= 1.8
+                                and not getattr(self, "_last_dom_in_transit", False)):
+                            dom_turn = self._detect_dom_active_turn()
+                            if dom_turn is not None and dom_turn != self.board.turn:
+                                self._turn_mismatch_streak = getattr(self, "_turn_mismatch_streak", 0) + 1
+                                if self._turn_mismatch_streak >= 2:
+                                    fresh_t = self._parse_dom_pieces()
+                                    if (fresh_t and not getattr(self, "_last_dom_in_transit", False)
+                                            and not self._dom_pieces_equal(fresh_t, self.last_known_pieces)):
+                                        cand_t = self._rebuild_board(fresh_t)
+                                        if cand_t.is_valid():
+                                            self.board = cand_t
+                                            self.last_known_pieces = self._normalize_dom_pieces(fresh_t)
+                                    self.board.turn = dom_turn
+                                    self._last_board_change_ts = _now
+                                    self._turn_mismatch_streak = 0
+                                    self._unlock_arrows(clear_browser=True)
+                                    self._reset_ponder_state(clear_cache=False)
+                                    self.log(
+                                        f"🔄 Sinkronisasi giliran dari jam Chess.com → sekarang giliran "
+                                        f"{'PUTIH' if dom_turn == chess.WHITE else 'HITAM'}",
+                                        "info"
+                                    )
+                            else:
+                                self._turn_mismatch_streak = 0
                     except Exception:
                         pass
 
@@ -6942,44 +7148,47 @@ class ChessBot:
                 is_turn_now = (self.board.turn == self.my_color)
                 if is_turn_now and not self.is_my_turn:
                     self.log("⚡ It's your turn to move!", "info")
-                    # FIX: Clear stale suggested_move when it becomes our turn fresh
-                    self.suggested_move = None
+                    if getattr(self, "_locked_arrows_key", None) != self._ponder_key(self.board):
+                        self._unlock_arrows(clear_browser=False)
                 elif not is_turn_now and self.is_my_turn:
-                    self.suggested_move = None
-                    self.move_arrows = []
-                    self._move_arrows_fen = None
-                    self._clear_browser_arrows()
+                    self._unlock_arrows(clear_browser=True)
                 self.is_my_turn = is_turn_now
                 
-                # Pre-calculate move if it's our turn and we don't have one yet
+                # Pre-calculate move if it's our turn and we don't have locked arrows yet
                 if self.is_my_turn and self.game_in_progress:
-                    # FIX: Validate existing suggested_move is still legal before using it
-                    if self.suggested_move:
-                        try:
-                            test_move = chess.Move.from_uci(self.suggested_move)
-                            if test_move not in self.board.legal_moves:
-                                self.log(f"Stale suggested move {self.suggested_move} no longer legal. Re-calculating...", "warn")
-                                self.suggested_move = None
-                        except Exception:
-                            self.suggested_move = None
-                    
-                    if not self.suggested_move:
-                        # 1) Cek cache prediksi 0ms dulu — berlaku di Mode Bot MAUPUN Mode Engine Saja!
-                        #    (Hormati repertoar gambit khusus jika user memilih selain 'auto'.)
-                        _custom_rep_cur = (getattr(self, "opening_repertoire", "auto") != "auto")
+                    cur_pos_key = self._ponder_key(self.board)
+                    arrows_are_locked = (
+                        getattr(self, "_locked_arrows_key", None) == cur_pos_key
+                        and bool(self.suggested_move)
+                        and bool(self.move_arrows)
+                        and bool(self._is_uci_legal(self.suggested_move))
+                    )
+
+                    if arrows_are_locked:
+                        # PANAH SUDAH TERKUNCI UNTUK POSISI INI — JANGAN HITUNG ULANG ATAU GANTI PANAH!
+                        # Cukup pastikan overlay SVG tetap tampil jika Chess.com me-redraw elemen papan.
+                        if getattr(self, "engine_only_mode", False):
+                            if _now - getattr(self, "_last_arrow_keepalive", 0) >= 0.45:
+                                self._last_arrow_keepalive = _now
+                                self._ensure_browser_arrows_visible()
+                    else:
+                        # Validasi suggested_move jika ada tapi belum terkunci
+                        if self.suggested_move and not self._is_uci_legal(self.suggested_move):
+                            self.log(f"Stale suggested move {self.suggested_move} no longer legal. Re-calculating...", "warn")
+                            self._unlock_arrows(clear_browser=False)
+
+                        # 1) Cek cache prediksi 0ms (pop=False agar posisi sama selalu konsisten 100%)
+                        _custom_rep_cur = getattr(self, "opening_repertoire", "auto") not in ("auto", "none")
                         _book_cur = self._get_opening_book_move() if _custom_rep_cur else None
-                        cached = None if _book_cur else self._get_ponder_cache(self._ponder_key(self.board), pop=True)
+                        cached = None if _book_cur else self._get_ponder_cache(cur_pos_key, pop=False)
                         if _book_cur:
-                            self.suggested_move = _book_cur.uci()
-                            self.compute_move_arrows(self.suggested_move)
-                            self._draw_browser_arrows(self.move_arrows)
+                            arrs_bk = self.compute_move_arrows(_book_cur.uci())
+                            self._lock_and_draw_arrows(_book_cur.uci(), arrs_bk, cache_quality=18)
                             _alt_u = next((a["uci"] for a in self.move_arrows if a.get("type") == "normal"), None)
                             self._speculate_before_we_move_async(self.suggested_move, _alt_u)
                             self._emit_board_update()
                         elif cached and cached[0] and self._is_uci_legal(cached[0]):
-                            self.suggested_move, self.move_arrows = cached
-                            self._move_arrows_fen = self.board.fen()
-                            self._draw_browser_arrows(self.move_arrows)
+                            self._lock_and_draw_arrows(cached[0], cached[1])
                             _alt_u = next((a["uci"] for a in self.move_arrows if a.get("type") == "normal"), None)
                             self._speculate_before_we_move_async(self.suggested_move, _alt_u)
                             _parts = []
@@ -6992,24 +7201,11 @@ class ChessBot:
                             self.log("⚡ [0ms Prediksi] " + " | ".join(reversed(_parts)), "move")
                             self._emit_board_update()
                         elif getattr(self, "engine_only_mode", False):
-                            # Mode Engine Saja (cache miss): patuhi 100% pengaturan Speed Mode, Opening Repertoire & 2800 Blitz!
+                            # Mode Engine Saja (cache miss): konsisten 100% memakai Stockfish (tanpa flip-flop opening book vs Stockfish)
                             mate_mv = self._quick_tactics_check() if getattr(self, "blitz_2800_mode", True) else None
-                            _skip_eng_book = (
-                                (self.speed_mode == "gm_byone" and getattr(self, "opening_repertoire", "auto") == "auto")
-                                or getattr(self, "opening_repertoire", "auto") == "none"
-                            )
-                            book_m = None if (mate_mv or _skip_eng_book) else self._get_opening_book_move()
                             if mate_mv:
-                                self.suggested_move = mate_mv
-                                self.compute_move_arrows(self.suggested_move)
-                                self._draw_browser_arrows(self.move_arrows)
-                                self._emit_board_update()
-                            elif book_m:
-                                self.suggested_move = book_m.uci()
-                                self.compute_move_arrows(self.suggested_move)
-                                self._draw_browser_arrows(self.move_arrows)
-                                _alt_u = next((a["uci"] for a in self.move_arrows if a.get("type") == "normal"), None)
-                                self._speculate_before_we_move_async(self.suggested_move, _alt_u)
+                                arrs_m = self.compute_move_arrows(mate_mv)
+                                self._lock_and_draw_arrows(mate_mv, arrs_m, cache_quality=30)
                                 self._emit_board_update()
                             else:
                                 _eng_profiles = {
@@ -7022,10 +7218,7 @@ class ChessBot:
                                 _eng_t, _eng_d = _eng_profiles.get(self.speed_mode, (0.24, max(14, int(getattr(self, "engine_depth", 18)))))
                                 best_u, arrs = self._compute_arrows_for_board(self.board, time_budget=_eng_t, depth_cap=_eng_d)
                                 if best_u and arrs:
-                                    self.suggested_move = best_u
-                                    self.move_arrows = arrs
-                                    self._move_arrows_fen = self.board.fen()
-                                    self._draw_browser_arrows(self.move_arrows)
+                                    self._lock_and_draw_arrows(best_u, arrs, cache_quality=_eng_d)
                                     _alt_u = next((a["uci"] for a in arrs if a.get("type") == "normal"), None)
                                     self._speculate_before_we_move_async(best_u, _alt_u)
                                     parts = []
@@ -7039,33 +7232,28 @@ class ChessBot:
                                     self._emit_board_update()
                                 else:
                                     fen = self._sanitize_fen(self.board.fen()) or self.board.fen()
-                                    self.suggested_move = self._query_stockfish(fen)
-                                    if self.suggested_move:
-                                        self.compute_move_arrows(self.suggested_move)
-                                        self._draw_browser_arrows(self.move_arrows)
+                                    best_fb = self._query_stockfish(fen)
+                                    if best_fb:
+                                        arrs_fb = self.compute_move_arrows(best_fb)
+                                        self._lock_and_draw_arrows(best_fb, arrs_fb, cache_quality=14)
                                         _alt_u = next((a["uci"] for a in self.move_arrows if a.get("type") == "normal"), None)
-                                        self._speculate_before_we_move_async(self.suggested_move, _alt_u)
+                                        self._speculate_before_we_move_async(best_fb, _alt_u)
                                     self._emit_board_update()
                         else:
-                            # Mode Bot (cache miss): hitung 1x Stockfish -> gambar panah -> langsung spekulasi giliran berikut!
+                            # Mode Bot (cache miss): hitung 1x Stockfish -> kunci & gambar panah -> spekulasi giliran berikut!
                             fen = self._sanitize_fen(self.board.fen()) or self.board.fen()
-                            self.suggested_move = self._query_stockfish(fen)
-                            if not self.suggested_move:
+                            best_bot = self._query_stockfish(fen)
+                            if not best_bot:
                                 paths = self.calculate_path_plannings(max_paths=1, depth=2)
                                 if paths:
-                                    self.suggested_move = paths[0]["move_uci"]
-                                    self.log(f"Local fallback move: {self.suggested_move}", "success")
-                            if self.suggested_move:
-                                self.compute_move_arrows(self.suggested_move)
-                                self._draw_browser_arrows(self.move_arrows)
+                                    best_bot = paths[0]["move_uci"]
+                                    self.log(f"Local fallback move: {best_bot}", "success")
+                            if best_bot:
+                                arrs_bot = self.compute_move_arrows(best_bot)
+                                self._lock_and_draw_arrows(best_bot, arrs_bot, cache_quality=max(14, int(getattr(self, "engine_depth", 16))))
                                 _alt_u = next((a["uci"] for a in self.move_arrows if a.get("type") == "normal"), None)
-                                self._speculate_before_we_move_async(self.suggested_move, _alt_u)
+                                self._speculate_before_we_move_async(best_bot, _alt_u)
                             self._emit_board_update()
-                    elif getattr(self, "engine_only_mode", False) and self.move_arrows:
-                        # Pastikan panah tidak hilang jika Chess.com me-redraw papan saat user berpikir
-                        if _now - getattr(self, "_last_arrow_keepalive", 0) >= 0.45:
-                            self._last_arrow_keepalive = _now
-                            self._ensure_browser_arrows_visible()
                         
                 # If it is our turn and Auto-Play is enabled (dan BUKAN Mode Engine Saja), make the move!
                 if not getattr(self, "engine_only_mode", False) and self.is_my_turn and self.auto_play and self.game_in_progress and self.suggested_move:
@@ -7074,10 +7262,10 @@ class ChessBot:
                         test_move = chess.Move.from_uci(self.suggested_move)
                         if test_move not in self.board.legal_moves:
                             self.log(f"Move {self.suggested_move} became illegal. Re-calculating...", "warn")
-                            self.suggested_move = None
+                            self._unlock_arrows(clear_browser=False)
                             continue
                     except Exception:
-                        self.suggested_move = None
+                        self._unlock_arrows(clear_browser=False)
                         continue
                     
                     # Simulating realistic human thinking delay
@@ -7090,7 +7278,7 @@ class ChessBot:
                     fresh_dom = self._parse_dom_pieces()
                     if fresh_dom and not self._dom_pieces_equal(fresh_dom, self.last_known_pieces):
                         self.log("Board changed during thinking delay. Re-evaluating...", "warn")
-                        self.suggested_move = None
+                        self._unlock_arrows(clear_browser=False)
                         time.sleep(0.3)
                         continue
                     
@@ -7098,7 +7286,7 @@ class ChessBot:
                     if self.is_running and self.is_my_turn and self.game_in_progress:
                         success = self.make_best_move()
                         if not success:
-                            self.suggested_move = None
+                            self._unlock_arrows(clear_browser=False)
                             self.log("Move failed. Will re-calculate on next iteration.", "warn")
                             retry_sleep = 0.15 if self.speed_mode in ("gm_byone", "turbo", "instant") else (0.4 if self.speed_mode == "fast" else 0.8)
                             time.sleep(retry_sleep)
